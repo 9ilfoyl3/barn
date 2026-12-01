@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('shared Input keeps states and layout in dark and narrow layouts', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-input-reskin-'))
@@ -21,6 +22,7 @@ test('shared Input keeps states and layout in dark and narrow layouts', async ()
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.account-row').click()
     await page.getByRole('menuitem', { name: 'Settings' }).click()
     await page.getByRole('button', { name: 'Models', exact: true }).click()

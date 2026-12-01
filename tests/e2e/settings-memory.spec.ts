@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('refactored settings manages MEMORY.md and USER.md from the memory section', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-settings-memory-e2e-'))
@@ -21,6 +22,7 @@ test('refactored settings manages MEMORY.md and USER.md from the memory section'
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.account-row').click()
     await page.getByRole('menuitem', { name: 'Settings' }).click()
     await expect(page.locator('#account-panel')).toHaveAttribute('aria-hidden', 'true')

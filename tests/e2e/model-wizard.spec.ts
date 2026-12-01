@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('model settings follows overview, provider, and connection steps', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-model-wizard-'))
@@ -21,6 +22,7 @@ test('model settings follows overview, provider, and connection steps', async ()
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.account-row').click()
     await page.getByRole('menuitem', { name: '设置' }).click()
     await page.getByRole('button', { name: '模型', exact: true }).click()

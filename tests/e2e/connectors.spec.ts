@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('configures and removes an email connector from the plugins page', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-connectors-e2e-'))
@@ -21,6 +22,7 @@ test('configures and removes an email connector from the plugins page', async ()
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
 
     await page.locator('.app-rail-button', { hasText: 'Plugins' }).click()
@@ -144,6 +146,7 @@ test('configures and removes a GitHub token connector', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.locator('.app-rail-button', { hasText: 'Plugins' }).click()
     const plugins = page.locator('.plugins-page')
@@ -230,6 +233,7 @@ test('shows a simple DingTalk install and sign-in flow', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
 
     await page.locator('.app-rail-button', { hasText: 'Plugins' }).click()
@@ -269,6 +273,7 @@ test('shows and resolves a connector approval in the task center', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async () => {
       const connector = await window.barn.connectors.create({
         kind: 'github',

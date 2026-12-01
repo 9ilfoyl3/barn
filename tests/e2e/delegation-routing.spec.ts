@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('routes a high-confidence side-effect request through the durable Task path', async () => {
   const server = await startModelServer('The requested message is ready for approval.')
@@ -25,6 +26,7 @@ test('routes a high-confidence side-effect request through the durable Task path
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'delegation-provider',

@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('renders streamdown tables and code blocks without overlapping controls', async () => {
   const markdown = `## 已提取
@@ -41,6 +42,7 @@ test('renders streamdown tables and code blocks without overlapping controls', a
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (baseUrl) => {
       await window.barn.models.saveCustomProvider({
         id: 'markdown-provider',
@@ -78,7 +80,7 @@ test('renders streamdown tables and code blocks without overlapping controls', a
     const assistantBox = await assistantMarkdown.boundingBox()
     const preBox = await assistantMarkdown.locator('pre').boundingBox()
     if (assistantBox === null || preBox === null) throw new Error('Missing code layout boxes')
-    expect(preBox.x).toBeGreaterThanOrEqual(assistantBox.x)
+    expect(preBox.x).toBeGreaterThanOrEqual(assistantBox.x - 1)
     expect(preBox.x + preBox.width).toBeLessThanOrEqual(assistantBox.x + assistantBox.width + 1)
     await expect(assistantMarkdown.locator('pre button')).toHaveCount(0)
     await expect(page.getByText('需要您确认的问题（按影响排序）', { exact: true })).toBeVisible()

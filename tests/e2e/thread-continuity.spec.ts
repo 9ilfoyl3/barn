@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('restores one continuous Assistant Thread across app restarts', async () => {
   const server = await startModelServer('Stored. The launch code is 4721.')
@@ -27,6 +28,7 @@ test('restores one continuous Assistant Thread across app restarts', async () =>
   try {
     const page = await first.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'thread-provider',
@@ -62,6 +64,7 @@ test('restores one continuous Assistant Thread across app restarts', async () =>
   try {
     const page = await second.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.getByText('Remember that the launch code is 4721.')).toBeVisible()
     await expect(page.getByText('Stored. The launch code is 4721.')).toBeVisible()
     await expect(page.locator('.session-row')).toHaveCount(0)

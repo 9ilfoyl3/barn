@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('stays resident when the window closes and reopens on the task board', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-lifecycle-e2e-'))
@@ -21,6 +22,7 @@ test('stays resident when the window closes and reopens on the task board', asyn
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.locator('.app-shell')).toBeVisible()
 
     await app.evaluate(({ BrowserWindow }) => {

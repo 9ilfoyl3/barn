@@ -2,6 +2,7 @@ import { cp, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test.skip(
   process.env.BARN_LIVE_MODEL_USER_DATA === undefined,
@@ -30,6 +31,7 @@ test('uses the configured real model for direct replies, connector discovery, an
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     const snapshot = await page.evaluate(() => window.barn.models.getSnapshot())
     expect(snapshot.defaultModel).toBeDefined()
 

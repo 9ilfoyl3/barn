@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('reroutes an active Task in place and keeps Worker progress in the Task detail page', async () => {
   const model = await startRerouteModelServer()
@@ -25,6 +26,7 @@ test('reroutes an active Task in place and keeps Worker progress in the Task det
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'reroute-provider',

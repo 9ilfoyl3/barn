@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('represents a running task as one Thinking Orbs state and adds the guide only after completion', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-task-thinking-e2e-'))
@@ -21,6 +22,7 @@ test('represents a running task as one Thinking Orbs state and adds the guide on
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     const title = '汇总近期科技新闻简报'
     const taskId = await page.evaluate(async (taskTitle) => {
       const task = await window.barn.tasks.create({
@@ -61,7 +63,7 @@ test('represents a running task as one Thinking Orbs state and adds the guide on
     await page.waitForTimeout(240)
     const spacing = await page.evaluate(() => {
       const activity = document.querySelector('.assistant-live-activity')?.getBoundingClientRect()
-      const prompt = document.querySelector('.barn-prompt-inline')?.getBoundingClientRect()
+      const prompt = document.querySelector('.prompt-bar')?.getBoundingClientRect()
       return { activityBottom: activity?.bottom ?? 0, promptTop: prompt?.top ?? 0 }
     })
     expect(spacing.promptTop - spacing.activityBottom).toBeGreaterThanOrEqual(12)

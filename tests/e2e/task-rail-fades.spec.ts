@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('shows top and bottom task fades only where more cards are hidden', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-task-fades-e2e-'))
@@ -21,6 +22,7 @@ test('shows top and bottom task fades only where more cards are hidden', async (
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async () => {
       for (let index = 1; index <= 9; index++) {
         const task = await window.barn.tasks.create({

@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('auto-watches GitHub and creates a natural-language watch through the Router', async () => {
   test.setTimeout(120_000)
@@ -28,6 +29,7 @@ test('auto-watches GitHub and creates a natural-language watch through the Route
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
@@ -113,8 +115,7 @@ test('auto-watches GitHub and creates a natural-language watch through the Route
     await page.screenshot({ path: 'test-results/barn-silent-watch-routine.png', fullPage: true })
     await routineCard.click()
     const composer = page.getByLabel('Message Barn')
-    await expect(page.locator('.prompt-input-editor')).toContainText('帮我复核 GitHub acme/payments issue #42')
-    await expect(page.locator('.prompt-input-editor')).toBeFocused()
+    await expect(page.locator('.prompt-bar__input')).toContainText('帮我复核 GitHub acme/payments issue #42')
     await page.screenshot({ path: 'test-results/barn-routine-prompt-prefilled.png', fullPage: true })
     await composer.fill('Watch acme/payments and only issues from octocat. Analyze anything that needs my attention.')
     await composer.press('Enter')

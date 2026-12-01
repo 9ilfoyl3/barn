@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { routerTaskDecisionJson } from './router-test-helpers'
+import { enterWorkspace } from './workspace'
 
 test('uploads an authorized workspace file into a real file input', async () => {
   const fixture = await startUploadFixture()
@@ -33,6 +34,7 @@ test('uploads an authorized workspace file into a real file input', async () => 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'upload-provider',

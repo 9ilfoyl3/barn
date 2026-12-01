@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('restores browser tabs and the active tab after restarting Barn', async () => {
   test.setTimeout(60_000)
@@ -28,6 +29,7 @@ test('restores browser tabs and the active tab after restarting Barn', async () 
   try {
     const page = await first.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.workspace-header').getByRole('button', { name: 'Open browser' }).click()
     const input = page.getByRole('textbox', { name: 'Browser address' })
     await input.fill(`${origin}/one`)
@@ -46,6 +48,7 @@ test('restores browser tabs and the active tab after restarting Barn', async () 
   try {
     const page = await second.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.workspace-header').getByRole('button', { name: 'Open browser' }).click()
     await expect(page.getByTestId('browser-panel').locator('.browser-tab')).toHaveCount(2)
     await expect(page.locator('.browser-tab.active .browser-tab-select')).toContainText('Restore Two', { timeout: 10_000 })

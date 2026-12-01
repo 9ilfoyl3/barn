@@ -1,4 +1,5 @@
 import { chromium, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 const cdpUrl = process.env.BARN_LIVE_CDP_URL
 const liveGroup = process.env.BARN_LIVE_DINGTALK_GROUP
@@ -14,6 +15,7 @@ test('reads live DingTalk group messages with the configured connector and model
       .find((candidate) => candidate.url().includes('out/renderer/index.html') || candidate.url().startsWith('http://localhost'))
     if (page === undefined) throw new Error('Barn has no page over CDP')
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
 
     const snapshot = await page.evaluate(() => window.barn.models.getSnapshot())
     expect(snapshot.defaultModel).toBeDefined()
@@ -98,7 +100,7 @@ test('reads live DingTalk group messages with the configured connector and model
     await expect(routineCard).toContainText('DingTalk')
     await page.screenshot({ path: 'test-results/barn-live-dingtalk-routine.png', fullPage: true })
     await routineCard.click()
-    await expect(page.locator('.prompt-input-editor')).toContainText(routine!.prompt!.slice(0, 20))
+    await expect(page.locator('.prompt-bar__input')).toContainText(routine!.prompt!.slice(0, 20))
     await page.screenshot({ path: 'test-results/barn-live-dingtalk-routine-prefilled.png', fullPage: true })
 
     const assistantBefore = await page.evaluate(async () => (

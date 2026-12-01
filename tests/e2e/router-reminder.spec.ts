@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('turns a reminder into a scheduled task without entering a tool Session', async () => {
   const modelServer = await startReminderRouterServer()
@@ -25,6 +26,7 @@ test('turns a reminder into a scheduled task without entering a tool Session', a
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'reminder-router-provider',

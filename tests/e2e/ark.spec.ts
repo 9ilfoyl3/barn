@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('configures Volcengine Ark and completes a Responses API call', async () => {
   const requests: Array<Record<string, unknown>> = []
@@ -27,6 +28,7 @@ test('configures Volcengine Ark and completes a Responses API call', async () =>
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.account-row').click()
     await page.getByRole('menuitem', { name: 'Settings' }).click()
     await page.getByRole('button', { name: 'Models', exact: true }).click()
@@ -114,14 +116,17 @@ test('configures Volcengine Ark and completes a Responses API call', async () =>
     await page.screenshot({ path: 'test-results/barn-ark-edit.png', fullPage: true })
     await page.getByRole('button', { name: 'Home', exact: true }).click()
 
-    await expect(page.locator('.composer-model')).toContainText('DeepSeek V4.1 Flash Edited')
-    await page.locator('.composer-model').click()
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
-    await page.locator('.model-picker-menu-row').first().hover()
-    await expect(page.getByRole('option', { name: /DeepSeek Lite/ })).toBeVisible()
-    await page.locator('.model-picker-menu-row').nth(1).hover()
+    const modelTrigger = page.getByRole('button', { name: 'Choose model' })
+    await expect(modelTrigger).toContainText('DeepSeek V4.1 Flash Edited')
+    await modelTrigger.click()
+    const modelMenu = page.locator('.prompt-bar__menu[data-kind="model"]')
+    await expect(modelMenu.getByRole('option', { name: /DeepSeek Lite/ })).toBeVisible()
+    await modelMenu.getByRole('option', { name: /DeepSeek V4.1 Flash Edited/ }).click()
+    const effortTrigger = page.getByRole('button', { name: 'Effort' })
+    await expect(effortTrigger).toBeVisible()
+    await effortTrigger.click()
     await expect(page.getByRole('slider', { name: 'Effort' })).toBeVisible()
-    await expect(page.locator('.effort-slider-dot')).toHaveCount(4)
+    await expect(page.locator('.prompt-bar__effort-dot')).toHaveCount(4)
     await page.keyboard.press('Escape')
     const composer = page.getByLabel('Message Barn')
     await composer.fill('Hello Ark')
