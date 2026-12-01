@@ -7,7 +7,7 @@ const executablePath = process.env.BARN_PACKAGED_EXECUTABLE
 
 test.skip(executablePath === undefined, 'BARN_PACKAGED_EXECUTABLE is not configured')
 
-test('packaged Desktop starts and loads the workspace', async () => {
+test('packaged Desktop completes onboarding and loads the workspace', async () => {
   if (executablePath === undefined) throw new Error('BARN_PACKAGED_EXECUTABLE is not configured')
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-packaged-'))
   const inheritedEnv = Object.fromEntries(
@@ -26,6 +26,9 @@ test('packaged Desktop starts and loads the workspace', async () => {
   try {
     const window = await app.firstWindow()
     await window.waitForLoadState('domcontentloaded')
+    await expect(window.locator('.onboarding')).toBeVisible()
+    await window.locator('.onboarding__name-field input').fill('Packaged User')
+    await window.locator('.onboarding__enter-button').click()
     await expect(window.locator('.secretary-presence')).toBeVisible()
   } finally {
     await app.close()
