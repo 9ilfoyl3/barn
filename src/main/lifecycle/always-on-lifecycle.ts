@@ -101,6 +101,9 @@ export class AlwaysOnLifecycle {
     const notification = new Notification({
       title: nativeCopy(nativeLocale()).needsYou,
       body: task.title,
+      ...(process.platform === 'darwin'
+        ? {}
+        : { icon: nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'appIcon.png')) }),
     })
     notification.on('click', () => this.host.showTasks())
     notification.show()

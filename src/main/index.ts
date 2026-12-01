@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import { app, BrowserWindow, dialog, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { registerModelIpc } from './ipc'
 import { ModelService } from './models/model-service'
 import { registerRuntimeIpc } from './platform/runtime-ipc'
@@ -100,6 +100,15 @@ function windowBackgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? '#181817' : '#fbfbfa'
 }
 
+function appIconPath(): string {
+  const fileName = process.platform === 'win32' ? 'appIcon.ico' : 'appIcon.png'
+  return join(app.getAppPath(), 'resources', fileName)
+}
+
+function loadAppIcon() {
+  return nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'appIcon.png'))
+}
+
 async function createWindow(): Promise<void> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
     mainWindow.show()
@@ -115,10 +124,11 @@ async function createWindow(): Promise<void> {
     ...(process.platform === 'darwin'
       ? {
           titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 14, y: 21 },
+          trafficLightPosition: { x: 14, y: 19 },
         }
       : {}),
     backgroundColor: windowBackgroundColor(),
+    icon: appIconPath(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -209,6 +219,15 @@ function getTaskBrowser(context: BrowserToolContext): BrowserService | undefined
 }
 
 void app.whenReady().then(async () => {
+  const appIcon = loadAppIcon()
+  if (process.platform === 'darwin') {
+    app.dock?.setIcon(appIcon)
+    app.setAboutPanelOptions({
+      applicationName: 'Barn',
+      applicationVersion: app.getVersion(),
+      iconPath: join(app.getAppPath(), 'resources', 'appIcon.png'),
+    })
+  }
   nativeTheme.on('updated', () => mainWindow?.setBackgroundColor(windowBackgroundColor()))
   const userData = app.getPath('userData')
   modelService = new ModelService(app.getPath('userData'))
