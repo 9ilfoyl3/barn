@@ -21,6 +21,13 @@ const en = {
     providers_one: '{{count}} provider',
     providers_other: '{{count}} providers',
   },
+  onboarding: {
+    label: 'Barn setup',
+    createTitlePrefix: 'Create your',
+    nameTitle: 'What should I call you?',
+    namePlaceholder: 'Enter your name',
+    enter: 'Enter',
+  },
   language: {
     label: 'Language',
     menuLabel: 'Interface language',
@@ -133,9 +140,9 @@ const en = {
   secretary: {
     today: 'Today',
     tasksTitle: 'Tasks',
-    goodMorning: 'Good morning.',
-    goodAfternoon: 'Good afternoon.',
-    goodEvening: 'Good evening.',
+    goodMorning: 'Good morning, {{name}}.',
+    goodAfternoon: 'Good afternoon, {{name}}.',
+    goodEvening: 'Good evening, {{name}}.',
     summaryNeedsYou: '{{count}} items need your attention. Everything else is moving forward.',
     summaryActive: '{{count}} tasks are in progress. Your day is in motion.',
     summaryClear: 'Nothing needs you right now. Barn is keeping watch.',
@@ -948,6 +955,13 @@ const zhCN: TranslationSchema = {
     providers_one: '{{count}} 个提供商',
     providers_other: '{{count}} 个提供商',
   },
+  onboarding: {
+    label: 'Barn 设置',
+    createTitlePrefix: '创建你的',
+    nameTitle: '如何称呼你',
+    namePlaceholder: '输入你的称呼',
+    enter: '进入',
+  },
   language: {
     label: '语言',
     menuLabel: '界面语言',
@@ -1060,9 +1074,9 @@ const zhCN: TranslationSchema = {
   secretary: {
     today: '今天',
     tasksTitle: '任务',
-    goodMorning: '早上好。',
-    goodAfternoon: '下午好。',
-    goodEvening: '晚上好。',
+    goodMorning: '早上好，{{name}}。',
+    goodAfternoon: '下午好，{{name}}。',
+    goodEvening: '晚上好，{{name}}。',
     summaryNeedsYou: '有 {{count}} 项需要你关注，其余工作正在推进。',
     summaryActive: '有 {{count}} 项任务正在进行。',
     summaryClear: '目前没有需要你处理的事项，Barn 会继续留意。',
