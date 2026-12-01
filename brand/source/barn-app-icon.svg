@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>Barn</title>
+  <desc>Barn personal local Agent eave-A identity</desc>
+  <rect x="100" y="100" width="824" height="824" rx="188" fill="#20201E"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="186.5" fill="none" stroke="#FFFFFF" stroke-opacity=".065" stroke-width="3"/>
+  <g transform="translate(128 128) scale(4.8)">
+    <path transform="translate(0 6)" fill="#F7F7F2" d="M18 119 33 105 80 29l47 76 15 14h-30L80 66l-32 53H18Z"/>
+  </g>
+</svg>

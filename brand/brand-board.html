@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barn Identity</title>
+<style>
+  @font-face {
+    font-family: 'Public Sans';
+    src: url('../node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2') format('woff2');
+    font-weight: 100 900;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; }
+  body {
+    background: #ECECE7;
+    color: #20201E;
+    font-family: 'Public Sans', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board { width: 1600px; height: 980px; padding: 50px 56px 34px; position: relative; overflow: hidden; }
+  .board::before {
+    content: '';
+    position: absolute;
+    width: 680px; height: 680px; right: -300px; top: -390px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(79,95,214,.045), transparent 68%);
+  }
+  header { display: flex; justify-content: space-between; align-items: center; height: 32px; position: relative; }
+  .eyebrow { font-size: 10px; letter-spacing: .17em; font-weight: 680; color: #686861; }
+  .meta { font-size: 10px; letter-spacing: .1em; color: #8C8C84; }
+  .hero { display: grid; grid-template-columns: 990px 438px; gap: 20px; height: 536px; margin-top: 24px; }
+  .card { border-radius: 30px; overflow: hidden; position: relative; }
+  .hero-main {
+    background: #fff;
+    border: 1px solid rgba(32,32,30,.07);
+    padding: 48px 50px 44px;
+    display: grid;
+    grid-template-columns: 304px 1fr;
+    gap: 52px;
+    align-items: center;
+  }
+  .app-icon { width: 304px; height: 304px; display: block; filter: drop-shadow(0 24px 34px rgba(32,32,30,.11)); }
+  .main-copy { align-self: center; }
+  .main-copy img { width: 430px; height: 144px; display:block; }
+  .statement {
+    margin-top: 27px;
+    font-size: 28px;
+    line-height: 1.35;
+    font-weight: 610;
+    letter-spacing: -.035em;
+    color: #20201E;
+  }
+  .statement span { color: #797971; }
+  .description {
+    margin-top: 16px;
+    width: 500px;
+    font-family: 'PingFang SC', -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.75;
+    color: #74746D;
+  }
+  .hero-side {
+    background: #20201E;
+    padding: 38px 36px 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .side-label { font-size: 9px; letter-spacing: .16em; font-weight: 680; color: #92928B; }
+  .big-mark { align-self: center; width: 230px; height: 230px; }
+  .side-bottom img { width: 328px; height: 110px; display: block; margin-left: -1px; }
+  .side-bottom p { margin: 9px 0 0 2px; color: #96968F; font-size: 11px; line-height: 1.55; }
+  .lower { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; height: 248px; margin-top: 20px; }
+  .mini { background: #fff; border: 1px solid rgba(32,32,30,.07); border-radius: 24px; padding: 25px 27px; min-width: 0; overflow: hidden; }
+  .mini-head { display: flex; align-items: flex-start; justify-content: space-between; }
+  .mini-title { font-size: 12px; font-weight: 700; letter-spacing: -.005em; }
+  .mini-num { font-size: 9px; font-weight: 650; color: #9C9C94; letter-spacing: .1em; }
+  .mini-copy { font-family: 'PingFang SC', -apple-system, sans-serif; margin-top: 6px; font-size: 10px; color: #86867E; line-height: 1.5; }
+  .symmetry { height: 136px; margin-top: 20px; position: relative; display:grid; place-items:center; }
+  .symmetry img { width: 116px; height: 116px; display:block; }
+  .axis { position:absolute; top:0; bottom:0; left:50%; width:1px; border-left:1px dashed rgba(79,95,214,.38); }
+  .axis::before,.axis::after { content:''; position:absolute; left:-3px; width:7px; height:7px; border-radius:50%; background:#4F5FD6; }
+  .axis::before { top:0; } .axis::after { bottom:0; }
+  .sym-labels { display:flex; justify-content:space-between; margin-top:2px; font-size:9px; color:#93938B; letter-spacing:.1em; }
+  .icons-row { display:flex; align-items:center; gap:18px; margin-top:29px; }
+  .icons-row img { width:88px; height:88px; flex:0 0 auto; filter:drop-shadow(0 8px 13px rgba(32,32,30,.08)); }
+  .icons-row img:first-child { width:120px; height:120px; filter:drop-shadow(0 10px 16px rgba(32,32,30,.10)); }
+  .icon-notes { margin-left:auto; text-align:right; font-size:9px; color:#8F8F87; line-height:1.65; }
+  .scale-row { display:flex; align-items:flex-end; gap:27px; margin-top:38px; }
+  .scale { display:flex; flex-direction:column; align-items:center; gap:9px; color:#8E8E86; font-size:9px; }
+  .scale img { display:block; }
+  .scale-note { margin-left:auto; text-align:right; font-size:9px; color:#8F8F87; line-height:1.65; }
+  footer {
+    position:absolute; left:56px; right:56px; bottom:15px;
+    display:flex; justify-content:space-between; color:#8D8D85; font-size:8px; letter-spacing:.09em;
+  }
+  footer .dot { display:inline-block; width:5px; height:5px; border-radius:50%; background:#4F5FD6; margin-right:7px; vertical-align:1px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <header>
+    <div class="eyebrow">BARN · IDENTITY SYSTEM / 03</div>
+    <div class="meta">SYMMETRIC EAVE · ONE SILHOUETTE · NO CROSSBAR</div>
+  </header>
+
+  <main class="hero">
+    <section class="card hero-main">
+      <img class="app-icon" src="source/barn-app-icon.svg" alt="Barn app icon">
+      <div class="main-copy">
+        <img src="source/barn-lockup-horizontal.svg" alt="Barn logo">
+        <div class="statement">屋檐折角，落成一个尖顶。<br><span>对称，克制，没有多余部件。</span></div>
+        <div class="description">外侧折线形成对称屋檐，单一尖顶落在中轴上。一个轮廓，一种主色，缩小后仍然成立。</div>
+      </div>
+    </section>
+
+    <section class="card hero-side">
+      <div class="side-label">REVERSE / EAVE MARK</div>
+      <img class="big-mark" src="source/barn-mark-paper.svg" alt="Barn eave mark">
+      <div class="side-bottom">
+        <img src="source/barn-lockup-horizontal-reverse.svg" alt="Barn reverse logo">
+        <p>反白版本不改变轮廓，适用于深色桌面与启动界面。</p>
+      </div>
+    </section>
+  </main>
+
+  <section class="lower">
+    <article class="mini">
+      <div class="mini-head"><div><div class="mini-title">Symmetry</div><div class="mini-copy">尖顶落在中轴上，左右屋檐完全镜像。</div></div><div class="mini-num">01</div></div>
+      <div class="symmetry"><div class="axis"></div><img src="source/barn-mark.svg" alt="Barn symmetric mark"></div>
+      <div class="sym-labels"><span>LEFT EAVE</span><span>RIGHT EAVE</span></div>
+    </article>
+
+    <article class="mini">
+      <div class="mini-head"><div><div class="mini-title">One system</div><div class="mini-copy">深色与浅色图标使用同一字形，不增加装饰。</div></div><div class="mini-num">02</div></div>
+      <div class="icons-row">
+        <img src="source/barn-app-icon.svg" alt="Dark app icon">
+        <img src="source/barn-app-icon-light.svg" alt="Light app icon">
+        <div class="icon-notes">APP ICON<br>MENU BAR<br>DOCUMENT MARK</div>
+      </div>
+    </article>
+
+    <article class="mini">
+      <div class="mini-head"><div><div class="mini-title">One mark, all sizes</div><div class="mini-copy">从 16px 到 64px 保持同一折角比例。</div></div><div class="mini-num">03</div></div>
+      <div class="scale-row">
+        <div class="scale"><img src="source/barn-mark.svg" width="64" height="64" alt="64px"><span>64</span></div>
+        <div class="scale"><img src="source/barn-mark.svg" width="32" height="32" alt="32px"><span>32</span></div>
+        <div class="scale"><img src="source/barn-mark.svg" width="24" height="24" alt="24px"><span>24</span></div>
+        <div class="scale"><img src="source/barn-mark.svg" width="16" height="16" alt="16px"><span>16</span></div>
+        <div class="scale"><img src="source/barn-mark-indigo.svg" width="48" height="48" alt="accent mark"><span>ACCENT</span></div>
+      </div>
+    </article>
+  </section>
+
+  <footer>
+    <div><span class="dot"></span>BARN IDENTITY · EAVE A / NO CROSSBAR</div>
+    <div>BARN INK #20201E &nbsp;·&nbsp; PAPER #F7F7F2 &nbsp;·&nbsp; INDIGO #4F5FD6</div>
+  </footer>
+</div>
+</body>
+</html>
