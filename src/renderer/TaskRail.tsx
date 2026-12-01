@@ -79,7 +79,7 @@ export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
   }
 
   return (
-    <aside className="task-rail" aria-label={t('tasks.title')}>
+    <aside className="task-rail" data-tour="tasks" aria-label={t('tasks.title')}>
       <div className="task-rail-heading">
         <h2>{t('secretary.tasksTitle')}</h2>
         <Button type="button" onClick={onOpenTasks}>{t('secretary.viewAll')}</Button>

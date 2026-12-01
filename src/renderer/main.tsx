@@ -5,6 +5,7 @@ import React, { useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { Onboarding } from './Onboarding'
+import { requestHomeTour } from './home-tour'
 import { persistUserName, readStoredUserName } from './user-profile'
 import { TooltipProvider } from './components/ui/tooltip'
 import 'driver.js/dist/driver.css'
@@ -27,6 +28,7 @@ function Root() {
     return (
       <Onboarding
         onComplete={(name) => {
+          requestHomeTour()
           setUserName(persistUserName(name))
         }}
       />

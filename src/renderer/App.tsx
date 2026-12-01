@@ -37,6 +37,7 @@ import {
 } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
 import { LanguagePicker } from './LanguagePicker'
+import { completeHomeTour, createHomeTour, readPendingHomeTour } from './home-tour'
 import { PluginsPage } from './PluginsPage'
 import { SourceSettings } from './SourceSettings'
 import { SettingsPage, type SettingsSectionKey } from './SettingsPage'
@@ -189,6 +190,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [localSourcesOpen, setLocalSourcesOpen] = useState(false)
   const [utilityTabs, setUtilityTabs] = useState<UtilityTab[]>([])
   const [activeUtilityTabId, setActiveUtilityTabId] = useState<string>()
+  const [homeTourRequested, setHomeTourRequested] = useState(readPendingHomeTour)
+  const homeTourStartedRef = useRef(false)
+  const homeTourDriverRef = useRef<ReturnType<typeof createHomeTour> | undefined>(undefined)
   useErrorToast(error)
   const dockTheme = useDockTheme()
   const [browserState, setBrowserState] = useState<BrowserState>({
@@ -987,6 +991,40 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const displayLiveParts = liveParts
   const rightPanelOpen = browserOpen || utilityOpen
 
+  useEffect(() => {
+    if (!homeTourRequested || view !== 'conversation' || rightPanelOpen) return
+    let disposed = false
+    const timer = window.setTimeout(() => {
+      if (disposed || homeTourStartedRef.current) return
+      if (document.querySelector('[data-tour="navigation"]') === null) return
+      homeTourStartedRef.current = true
+      const tour = createHomeTour({
+        t,
+        onFinished: () => {
+          completeHomeTour()
+          homeTourStartedRef.current = false
+          homeTourDriverRef.current = undefined
+          setHomeTourRequested(false)
+        },
+      })
+      homeTourDriverRef.current = tour
+      tour.drive()
+    }, 650)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+      const tour = homeTourDriverRef.current
+      if (tour?.isActive()) tour.destroy()
+      homeTourDriverRef.current = undefined
+    }
+  }, [homeTourRequested, rightPanelOpen, t, view])
+
+  function replayHomeTour(): void {
+    homeTourStartedRef.current = false
+    setAccountOpen(false)
+    setView('conversation')
+    setHomeTourRequested(true)
+  }
   const activeSessionIsArchived = activeSession?.archivedAt !== undefined
   const workingDirectoryLabel = workingDirectory === undefined
     ? t('conversation.chooseWorkingDirectory')
@@ -1299,13 +1337,16 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             <Button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountOpen(false); setLocalSourcesOpen(true) }}>
               <Folder size={14} /><span>{t('sidebar.localSources')}</span>
             </Button>
+            <Button className="account-menu-item" type="button" role="menuitem" onClick={replayHomeTour}>
+              <Sparkles size={14} /><span>{t('homeTour.replay')}</span>
+            </Button>
             <Button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountOpen(false); setSettingsSection(undefined); setView('settings') }}>
               <Settings2 size={14} /><span>{t('sidebar.settings')}</span><ChevronRight className="account-menu-chevron" size={13} />
             </Button>
             <LanguagePicker />
           </div>
         </div>
-        <Button className="secretary-search" type="button" onClick={() => setCommandOpen(true)}>
+        <Button className="secretary-search" type="button" data-tour="search" onClick={() => setCommandOpen(true)}>
           <Search size={15} aria-hidden="true" />
           <span>{t('secretary.search')}</span>
           <kbd>{commandKey} K</kbd>
@@ -1331,12 +1372,12 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         </div>
       </header>
 
-      <aside id="app-sidebar" className="app-rail" aria-label={t('navigation.label')}>
+      <aside id="app-sidebar" className="app-rail" data-tour="navigation" aria-label={t('navigation.label')}>
         <nav className="app-rail-nav" aria-label={t('navigation.label')}>
           <Dock
             ariaLabel={t('navigation.label')}
             accentColor="var(--accent)"
-            autoHide
+            autoHide={!homeTourRequested}
             badgeColor="var(--accent)"
             baseItemSize={42}
             bounce
@@ -1393,7 +1434,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           ) : (
             <>
               {!rightPanelOpen && (
-                <div className="today-home-column">
+                <div className="today-home-column" data-tour="routines">
                   <TodayPanel
                     routines={routines}
                     userName={userName}
@@ -1559,7 +1600,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                 aria-hidden="true"
               />
 
-              <div ref={composerDockRef} className="composer-dock">
+              <div ref={composerDockRef} className="composer-dock" data-tour="composer">
                 <div className={workingDirectory === undefined ? 'composer-project composer-project-empty' : 'composer-project'}>
                   {workingDirectory === undefined ? (
                     <span className="composer-project-icon">
