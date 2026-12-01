@@ -56,6 +56,7 @@
 }
 
 .routine-home-body {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1 1 auto;
@@ -647,37 +648,37 @@
 }
 
 .routines-header {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.routines-header h1 {
+  overflow-wrap: break-word;
+  margin: 0;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.routines-subheader {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.routines-heading-copy {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.routines-heading-copy h1 {
-  overflow-wrap: break-word;
-  margin: 0;
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 620;
-  letter-spacing: -0.025em;
-  line-height: 1.3;
-}
-
-.routines-heading-copy p {
+.routines-subheader p {
   margin: 0;
   color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.4;
 }
 
-.routines-header > button {
+.routines-subheader > button {
   display: grid;
   width: 28px;
   height: 28px;
@@ -693,7 +694,7 @@
     color 160ms ease;
 }
 
-.routines-header > button:hover {
+.routines-subheader > button:hover {
   background: var(--panel-raised);
   color: var(--text);
 }
@@ -706,6 +707,7 @@
   gap: 12px;
   overflow-y: auto;
   padding: 16px 2px 8px;
+  scrollbar-gutter: stable;
 }
 
 .routine-card {
@@ -843,7 +845,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .routines-header > button {
+  .routines-subheader > button {
     transition: none;
   }
 
@@ -1129,10 +1131,11 @@
   height: 100%;
 }
 
-.task-rail-fade {
+/* Shared progressive blur at the scrollable edges so routines and tasks mask
+   content the same way: a soft panel-colored fade over a light backdrop blur. */
+.task-rail-fade,
+.routine-fade {
   position: absolute;
-  right: 12px;
-  left: 0;
   z-index: 3;
   height: 36px;
   opacity: 1;
@@ -1142,15 +1145,28 @@
   backdrop-filter: blur(4px);
 }
 
-.js .task-rail-fade {
+.task-rail-fade {
+  right: 12px;
+  left: 0;
+}
+
+.routine-fade {
+  right: 12px;
+  left: 0;
+}
+
+.js .task-rail-fade,
+.js .routine-fade {
   opacity: 0;
 }
 
-.js .task-rail-fade[data-visible="true"] {
+.js .task-rail-fade[data-visible="true"],
+.js .routine-fade[data-visible="true"] {
   opacity: 1;
 }
 
-.task-rail-fade-top {
+.task-rail-fade-top,
+.routine-fade-top {
   top: 0;
   background: linear-gradient(
     to bottom,
@@ -1162,7 +1178,8 @@
   mask-image: linear-gradient(to bottom, black 0%, transparent 100%);
 }
 
-.task-rail-fade-bottom {
+.task-rail-fade-bottom,
+.routine-fade-bottom {
   bottom: 0;
   background: linear-gradient(
     to top,
@@ -1175,7 +1192,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .task-rail-fade {
+  .task-rail-fade,
+  .routine-fade {
     transition: none;
   }
 }

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import 'streamdown/styles.css'
+import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import {
   Clock3,
   ChevronDown,
@@ -18,28 +19,29 @@ import {
   Paperclip,
   Trash2,
 } from 'lucide-react'
-import type {
-  ApprovalRequest,
-  AttachmentDescriptor,
-  BrowserState,
-  ModelConfigSnapshot,
-  SessionLiveEvent,
-  RouterRequest,
-  RoutineNotification,
-  SessionSummary,
-  SkillSummary,
-  Task,
-  TaskLiveEvent,
-  VisibleMessage,
+import {
+  resolveReasoningEffort,
+  type ModelDescriptor,
+  type ApprovalRequest,
+  type AttachmentDescriptor,
+  type BrowserState,
+  type ModelConfigSnapshot,
+  type SessionLiveEvent,
+  type RouterRequest,
+  type RoutineNotification,
+  type SessionSummary,
+  type SkillSummary,
+  type Task,
+  type TaskLiveEvent,
+  type VisibleMessage,
 } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
-import { ModelPicker } from './ModelPicker'
 import { LanguagePicker } from './LanguagePicker'
 import { PluginsPage } from './PluginsPage'
 import { SourceSettings } from './SourceSettings'
 import { SettingsPage, type SettingsSectionKey } from './SettingsPage'
 import { AppToaster, useErrorToast } from './notifications'
-import { AttachmentStrip } from './AttachmentStrip'
+import PromptBar from './components/PromptBar'
 import { BrowserPanel, type BrowserQuickAction } from './BrowserPanel'
 import { UtilityPanel, type UtilityTab, type UtilityTabType } from './UtilityPanel'
 import { ConversationParts, PendingThinking } from './ConversationParts'
@@ -62,7 +64,6 @@ import { initializeAppLanguage } from './i18n'
 import { buildSkillCommands, commandForSkill } from './skill-commands'
 import { TooltipButton } from './components/TooltipButton'
 import { MessageBubble, MessageBubbleGroup } from '@/components/beui/components/agents/message-bubble'
-import { PromptInput } from '@/components/beui/components/agents/prompt-input'
 import {
   applyLiveEvent,
   conversationRenderEntries,
@@ -72,41 +73,7 @@ import {
   type ConversationPart,
 } from './conversation'
 import { Button } from './components/Button'
-
-function railButtonClassName(active: boolean): string {
-  return active ? 'app-rail-button active' : 'app-rail-button'
-}
-
-function AppDockItem({
-  active = false,
-  badge,
-  children,
-  className,
-  label,
-  onClick,
-}: {
-  active?: boolean
-  badge?: ReactNode
-  children: ReactNode
-  className?: string
-  label: string
-  onClick(): void
-}) {
-  return (
-    <div className="app-dock-item" data-active={active || undefined}>
-      <Button
-        aria-current={active ? 'page' : undefined}
-        className={className === undefined ? railButtonClassName(active) : `${railButtonClassName(active)} ${className}`}
-        type="button"
-        onClick={onClick}
-      >
-        {children}
-        <span>{label}</span>
-        {badge}
-      </Button>
-    </div>
-  )
-}
+import Dock, { type DockItem } from './components/Dock'
 
 type HomePane = 'routines' | 'tasks'
 
@@ -119,6 +86,8 @@ const HOME_PANE_LIMITS: Record<HomePane, { min: number; max: number }> = {
   routines: { min: 248, max: 430 },
   tasks: { min: 272, max: 420 },
 }
+
+const DEFAULT_USER_NAME = 'Friend'
 
 const ACKNOWLEDGED_ROUTINES_STORAGE_KEY = 'barn.acknowledged-routines'
 
@@ -146,7 +115,46 @@ function clampPaneWidth(side: HomePane, width: number): number {
   return Math.round(Math.min(limit.max, Math.max(limit.min, width)))
 }
 
-export function App() {
+const CONFIGURE_MODELS_KEY = '__configure_models__'
+
+function composerModelKey(model: Pick<ModelDescriptor, 'providerId' | 'id'>): string {
+  return `${model.providerId}::${model.id}`
+}
+
+type DockTheme = 'light' | 'dark'
+
+function resolveDockTheme(): DockTheme {
+  const root = document.documentElement
+  const attribute = root.getAttribute('data-theme')
+  if (attribute === 'light' || attribute === 'dark') return attribute
+  if (root.classList.contains('dark')) return 'dark'
+  if (root.classList.contains('light')) return 'light'
+  return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light'
+}
+
+function useDockTheme(): DockTheme {
+  const [theme, setTheme] = useState<DockTheme>(resolveDockTheme)
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = (): void => setTheme(resolveDockTheme())
+    media.addEventListener('change', sync)
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+    return () => {
+      media.removeEventListener('change', sync)
+      observer.disconnect()
+    }
+  }, [])
+
+  return theme
+}
+
+interface AppProps {
+  userName?: string
+}
+
+export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const { t } = useTranslation()
   const [snapshot, setSnapshot] = useState<ModelConfigSnapshot>()
   const [settingsSection, setSettingsSection] = useState<SettingsSectionKey>()
@@ -157,6 +165,7 @@ export function App() {
   const [threadMessages, setThreadMessages] = useState<VisibleMessage[]>([])
   const [routerRequests, setRouterRequests] = useState<RouterRequest[]>([])
   const [input, setInput] = useState('')
+  const [composerModels, setComposerModels] = useState<ModelDescriptor[]>([])
   const [availableSkills, setAvailableSkills] = useState<SkillSummary[]>([])
   const [attachments, setAttachments] = useState<AttachmentDescriptor[]>([])
   const [workingDirectory, setWorkingDirectory] = useState<string>()
@@ -181,6 +190,7 @@ export function App() {
   const [utilityTabs, setUtilityTabs] = useState<UtilityTab[]>([])
   const [activeUtilityTabId, setActiveUtilityTabId] = useState<string>()
   useErrorToast(error)
+  const dockTheme = useDockTheme()
   const [browserState, setBrowserState] = useState<BrowserState>({
     open: false,
     visible: false,
@@ -203,6 +213,43 @@ export function App() {
   const draftSessionIdRef = useRef<string | undefined>(undefined)
   const homePaneResizeRef = useRef<{ side: HomePane; startX: number; startWidth: number; pointerId: number } | undefined>(undefined)
   const promptCommands = useMemo(() => buildSkillCommands(availableSkills), [availableSkills])
+  const composerProviderNames = useMemo(
+    () => new Map((snapshot?.providers ?? []).map((provider) => [provider.id, provider.name])),
+    [snapshot?.providers],
+  )
+  const composerModelOptions = useMemo(() => {
+    if (composerModels.length === 0) {
+      return [{ key: CONFIGURE_MODELS_KEY, name: t('settings.chooseModel') }]
+    }
+    return composerModels.map((model) => ({
+      key: composerModelKey(model),
+      name: model.name,
+      tag: composerProviderNames.get(model.providerId) ?? model.providerId,
+    }))
+  }, [composerModels, composerProviderNames, t])
+  const activeComposerModel = composerModels.find((model) => (
+    model.providerId === snapshot?.defaultModel?.providerId
+    && model.id === snapshot?.defaultModel?.modelId
+  ))
+  const activeComposerModelKey = activeComposerModel === undefined
+    ? composerModelOptions[0]?.key ?? ''
+    : composerModelKey(activeComposerModel)
+  const composerEfforts = activeComposerModel?.reasoningEfforts ?? []
+  const composerEffort = resolveReasoningEffort(snapshot?.defaultReasoningEffort, composerEfforts)
+  const composerEffortLabel = composerEffort === undefined ? '' : t(`settings.efforts.${composerEffort}`)
+  const composerEffortLabels = composerEfforts.map((effort) => t(`settings.efforts.${effort}`))
+  const promptBarSources = useMemo(() => [{
+    key: 'files',
+    name: t('conversation.filesAndFolders'),
+    description: t('conversation.addMenuTitle'),
+    icon: Attachment01Icon,
+    attach: true,
+  }], [t])
+  const promptBarCommands = useMemo(() => promptCommands.map((command) => ({
+    key: command.value,
+    name: command.label,
+    ...(command.description === undefined ? {} : { description: command.description }),
+  })), [promptCommands])
 
   const syncConversationFades = useCallback((): void => {
     const surface = listRef.current
@@ -213,6 +260,20 @@ export function App() {
     }
     setConversationFades((current) => current.top === next.top && current.bottom === next.bottom ? current : next)
   }, [])
+
+  useEffect(() => {
+    let active = true
+    void window.barn.models.getConfiguredModels()
+      .then((models) => {
+        if (active) setComposerModels(models)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorMessage(reason, t))
+      })
+    return () => {
+      active = false
+    }
+  }, [snapshot, t])
 
   useEffect(() => {
     void initializeAppLanguage()
@@ -559,8 +620,8 @@ export function App() {
     }
   }
 
-  async function sendPrompt(): Promise<void> {
-    const text = input.trim()
+  async function sendPrompt(value: string): Promise<void> {
+    const text = value.trim()
     if (text.length === 0 || modelSelectionBusy) return
     const filesToSend = attachments
     const clientMessageId = crypto.randomUUID()
@@ -580,6 +641,55 @@ export function App() {
       setInput(text)
       setAttachments(filesToSend)
       setError(errorMessage(reason, t))
+    }
+  }
+
+  async function selectComposerModel(modelKey: string): Promise<void> {
+    if (modelKey === CONFIGURE_MODELS_KEY) {
+      setSettingsSection('models')
+      setView('settings')
+      return
+    }
+    const model = composerModels.find((candidate) => composerModelKey(candidate) === modelKey)
+    if (model === undefined || modelSelectionBusy) return
+    const sameModel = snapshot?.defaultModel?.providerId === model.providerId
+      && snapshot.defaultModel.modelId === model.id
+    const effort = resolveReasoningEffort(
+      sameModel ? snapshot?.defaultReasoningEffort : undefined,
+      model.reasoningEfforts,
+    )
+    if (sameModel && effort === composerEffort) return
+    setModelSelectionBusy(true)
+    try {
+      setSnapshot(await window.barn.models.setDefault({
+        providerId: model.providerId,
+        modelId: model.id,
+        reasoningEffort: effort,
+      }))
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    } finally {
+      setModelSelectionBusy(false)
+    }
+  }
+
+  async function selectComposerEffort(label: string): Promise<void> {
+    if (activeComposerModel === undefined || modelSelectionBusy) return
+    const effort = activeComposerModel.reasoningEfforts.find(
+      (candidate) => t(`settings.efforts.${candidate}`) === label,
+    )
+    if (effort === undefined || effort === composerEffort) return
+    setModelSelectionBusy(true)
+    try {
+      setSnapshot(await window.barn.models.setDefault({
+        providerId: activeComposerModel.providerId,
+        modelId: activeComposerModel.id,
+        reasoningEffort: effort,
+      }))
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    } finally {
+      setModelSelectionBusy(false)
     }
   }
 
@@ -876,6 +986,7 @@ export function App() {
     : messages
   const displayLiveParts = liveParts
   const rightPanelOpen = browserOpen || utilityOpen
+
   const activeSessionIsArchived = activeSession?.archivedAt !== undefined
   const workingDirectoryLabel = workingDirectory === undefined
     ? t('conversation.chooseWorkingDirectory')
@@ -1112,83 +1223,54 @@ export function App() {
       } as CSSProperties)
     : undefined
 
+  const navItems: DockItem[] = [
+    {
+      icon: <Home size="1em" aria-hidden="true" />,
+      label: t('navigation.home'),
+      active: view === 'conversation',
+      className: 'app-rail-button nav-home',
+      onClick: () => setView('conversation'),
+    },
+    {
+      icon: <Inbox size="1em" aria-hidden="true" />,
+      label: t('navigation.inbox'),
+      badge: needsYouCount > 0 ? <span className="task-nav-count">{needsYouCount}</span> : undefined,
+      className: 'app-rail-button task-nav-button',
+      onClick: () => setView('tasks'),
+    },
+    {
+      icon: <ListTodo size="1em" aria-hidden="true" />,
+      label: t('navigation.tasks'),
+      active: view === 'tasks' || view === 'task-detail',
+      className: 'app-rail-button nav-tasks',
+      onClick: () => setView('tasks'),
+    },
+    {
+      icon: <Folder size="1em" aria-hidden="true" />,
+      label: t('navigation.files'),
+      className: 'app-rail-button nav-files',
+      onClick: () => void chooseWorkingDirectory(),
+    },
+    {
+      icon: <LayoutGrid size="1em" aria-hidden="true" />,
+      label: t('navigation.apps'),
+      active: view === 'settings',
+      className: 'app-rail-button nav-apps',
+      onClick: () => setView('settings'),
+    },
+    {
+      icon: <Plug size="1em" aria-hidden="true" />,
+      label: t('navigation.plugins'),
+      active: view === 'plugins',
+      className: 'app-rail-button nav-plugins',
+      onClick: () => setView('plugins'),
+    },
+  ]
+
   return (
     <div className={appShellClassName}>
       <header className="app-topbar workspace-header">
-        <div className="app-topbar-leading" aria-hidden="true" />
-        <Button className="secretary-search" type="button" onClick={() => setCommandOpen(true)}>
-          <Search size={15} aria-hidden="true" />
-          <span>{t('secretary.search')}</span>
-          <kbd>{commandKey} K</kbd>
-        </Button>
-        <div className="app-topbar-actions">
-          {!rightPanelOpen && (
-            <TooltipButton
-              className="icon-button secretary-action browser-toggle"
-              label={t('browser.open')}
-              aria-pressed={false}
-              onClick={() => void toggleBrowser()}
-            >
-              <Globe2 size={15} />
-            </TooltipButton>
-          )}
-          <TooltipButton
-            className="icon-button secretary-action"
-            label={t('sidebar.settings')}
-            onClick={() => setView('settings')}
-          >
-            <Clock3 size={15} />
-          </TooltipButton>
-        </div>
-      </header>
-
-      <aside id="app-sidebar" className="app-rail" aria-label={t('navigation.label')}>
-        <nav className="app-rail-nav" aria-label={t('navigation.label')}>
-          <AppDockItem
-            active={view === 'conversation'}
-            label={t('navigation.home')}
-            onClick={() => setView('conversation')}
-          >
-            <Home size={19} aria-hidden="true" />
-          </AppDockItem>
-          <AppDockItem
-            badge={needsYouCount > 0 ? <span className="app-rail-count task-nav-count">{needsYouCount}</span> : undefined}
-            className="task-nav-button"
-            label={t('navigation.inbox')}
-            onClick={() => setView('tasks')}
-          >
-            <Inbox size={19} aria-hidden="true" />
-          </AppDockItem>
-          <AppDockItem
-            active={view === 'tasks' || view === 'task-detail'}
-            label={t('navigation.tasks')}
-            onClick={() => setView('tasks')}
-          >
-            <ListTodo size={19} aria-hidden="true" />
-          </AppDockItem>
-          <AppDockItem
-            label={t('navigation.files')}
-            onClick={() => void chooseWorkingDirectory()}
-          >
-            <Folder size={19} aria-hidden="true" />
-          </AppDockItem>
-          <AppDockItem
-            active={view === 'settings'}
-            label={t('navigation.apps')}
-            onClick={() => setView('settings')}
-          >
-            <LayoutGrid size={19} aria-hidden="true" />
-          </AppDockItem>
-          <AppDockItem
-            active={view === 'plugins'}
-            label={t('navigation.plugins')}
-            onClick={() => setView('plugins')}
-          >
-            <Plug size={19} aria-hidden="true" />
-          </AppDockItem>
-        </nav>
-
-        <div ref={accountAreaRef} className="account-area app-rail-account">
+        <div ref={accountAreaRef} className="app-topbar-leading app-topbar-account">
           <Button
             ref={accountTriggerRef}
             className="account-row"
@@ -1223,6 +1305,51 @@ export function App() {
             <LanguagePicker />
           </div>
         </div>
+        <Button className="secretary-search" type="button" onClick={() => setCommandOpen(true)}>
+          <Search size={15} aria-hidden="true" />
+          <span>{t('secretary.search')}</span>
+          <kbd>{commandKey} K</kbd>
+        </Button>
+        <div className="app-topbar-actions">
+          {!rightPanelOpen && (
+            <TooltipButton
+              className="icon-button secretary-action browser-toggle"
+              label={t('browser.open')}
+              aria-pressed={false}
+              onClick={() => void toggleBrowser()}
+            >
+              <Globe2 size={15} />
+            </TooltipButton>
+          )}
+          <TooltipButton
+            className="icon-button secretary-action"
+            label={t('sidebar.settings')}
+            onClick={() => setView('settings')}
+          >
+            <Clock3 size={15} />
+          </TooltipButton>
+        </div>
+      </header>
+
+      <aside id="app-sidebar" className="app-rail" aria-label={t('navigation.label')}>
+        <nav className="app-rail-nav" aria-label={t('navigation.label')}>
+          <Dock
+            ariaLabel={t('navigation.label')}
+            accentColor="var(--accent)"
+            autoHide
+            badgeColor="var(--accent)"
+            baseItemSize={42}
+            bounce
+            distance={150}
+            gap={12}
+            items={navItems}
+            magnification={64}
+            panelHeight={54}
+            position="left"
+            theme={dockTheme}
+          />
+        </nav>
+
       </aside>
 
       <div className={workspaceShellClassName} data-testid="workspace-shell">
@@ -1269,6 +1396,7 @@ export function App() {
                 <div className="today-home-column">
                   <TodayPanel
                     routines={routines}
+                    userName={userName}
                     onAcknowledgeRoutine={acknowledgeRoutine}
                     onConnectSources={() => setView('plugins')}
                     onOpenRoutine={openRoutine}
@@ -1462,51 +1590,41 @@ export function App() {
                     <ChevronDown size={12} />
                   </Button>
                 </div>
-                <div className="composer composer-agents">
-                  {attachments.length > 0 && (
-                    <AttachmentStrip
-                      files={attachments}
-                      onRemove={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
-                    />
-                  )}
-                  <PromptInput
-                    addActionLabel={t('conversation.attach')}
-                    actions={[{
-                      value: 'attach',
-                      label: t('conversation.filesAndFolders'),
-                      description: t('conversation.addMenuTitle'),
-                      icon: <Paperclip size={15} />,
-                    }]}
-                    aria-label={t('conversation.messageBarn')}
-                    className="barn-prompt-input barn-prompt-inline"
-                    commandEmpty={t('conversation.skillCommandEmpty')}
-                    commandHint={t('conversation.skillCommandHint', { count: promptCommands.length })}
-                    commandMenuLabel={t('conversation.skillCommands')}
-                    commands={promptCommands}
-                    disabled={modelSelectionBusy}
-                    leadingAction={(
-                      <ModelPicker
-                        snapshot={snapshot}
-                        onSnapshot={setSnapshot}
-                        onConfigure={() => { setSettingsSection('models'); setView('settings') }}
-                        onOpenChange={(open) => {
-                          if (open) setAccountOpen(false)
-                        }}
-                        onBusyChange={setModelSelectionBusy}
-                      />
-                    )}
-                    maxRows={4}
-                    minRows={1}
-                    onAction={(action) => {
-                      if (action === 'attach') void attachFiles()
-                    }}
-                    onSubmit={() => void sendPrompt()}
-                    onValueChange={setInput}
-                    placeholder={t('conversation.placeholder')}
-                    sendLabel={t('conversation.sendMessage')}
-                    value={input}
-                  />
-                </div>
+                <PromptBar
+                  addLabel={t('conversation.attach')}
+                  ariaLabel={t('conversation.messageBarn')}
+                  attachments={attachments}
+                  background="var(--composer-bg)"
+                  className="barn-prompt-bar"
+                  color="var(--text)"
+                  commands={promptBarCommands}
+                  commandsLabel={t('conversation.skillCommands')}
+                  defaultEffort={composerEffortLabel}
+                  defaultModel={activeComposerModelKey}
+                  disabled={modelSelectionBusy}
+                  effortLabel={t('modelPicker.effort')}
+                  efforts={composerEffortLabels}
+                  getAttachmentLabel={(file) => attachmentDisplayName(file)}
+                  menuBackground="var(--panel-raised)"
+                  maxRows={5}
+                  model={activeComposerModelKey}
+                  models={composerModelOptions}
+                  modelsLabel={t('modelPicker.chooseModel')}
+                  onAttach={() => attachFiles()}
+                  onAttachmentsChange={setAttachments}
+                  onEffortChange={(label) => void selectComposerEffort(label)}
+                  onModelChange={(key) => void selectComposerModel(key)}
+                  onSend={(text) => void sendPrompt(text)}
+                  onValueChange={setInput}
+                  placeholder={t('conversation.placeholder')}
+                  radius={20}
+                  sendLabel={t('conversation.sendMessage')}
+                  sources={promptBarSources}
+                  sourcesLabel={t('conversation.filesAndFolders')}
+                  sparkColor="var(--accent)"
+                  value={input}
+                  width={700}
+                />
               </div>
               </div>
             </>

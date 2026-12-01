@@ -1,11 +1,12 @@
 /* Hallmark · dismissed F4 · the refresh control is a utility action, not a competing primary action */
 import { Blocks, CalendarDays, Cloud, Mail, RefreshCw } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RoutineRecurrence } from '../shared/models'
-import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
+import { AnimatedStatusIcon, animatedStatusIconDurationMs } from './components/AnimatedStatusIcon'
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
+import { PopList, PopListItem } from './components/PopList'
 
 export interface RoutineFeedItem {
   id: string
@@ -18,6 +19,7 @@ export interface RoutineFeedItem {
 
 export interface TodayPanelProps {
   routines: RoutineFeedItem[]
+  userName: string
   onAcknowledgeRoutine: (routineId: string) => void
   onConnectSources: () => void
   onOpenRoutine: (routineId: string) => void
@@ -32,9 +34,11 @@ const routineApps = [
 ] as const
 
 const routineCardTones = ['accent', 'warning', 'green', 'link'] as const
+const ROUTINE_ACKNOWLEDGE_DELAY_MS = animatedStatusIconDurationMs('checkCircle') + 120
 
 export function TodayPanel({
   routines,
+  userName,
   onAcknowledgeRoutine,
   onConnectSources,
   onOpenRoutine,
@@ -43,15 +47,42 @@ export function TodayPanel({
   const { t } = useTranslation()
   const [confirmingRoutineIds, setConfirmingRoutineIds] = useState<Set<string>>(() => new Set())
   const acknowledgementTimers = useRef(new Map<string, number>())
+  const routineListRef = useRef<HTMLDivElement>(null)
+  const [scrollFades, setScrollFades] = useState({ top: false, bottom: false })
   const hour = new Date().getHours()
   const greeting = hour < 12
-    ? t('secretary.goodMorning')
+    ? t('secretary.goodMorning', { name: userName })
     : hour < 18
-      ? t('secretary.goodAfternoon')
-      : t('secretary.goodEvening')
+      ? t('secretary.goodAfternoon', { name: userName })
+      : t('secretary.goodEvening', { name: userName })
   const orderedRoutines = routines.toSorted((left, right) => (
     (right.deliveredAt ?? '').localeCompare(left.deliveredAt ?? '')
   ))
+
+  const updateScrollFades = useCallback((): void => {
+    const element = routineListRef.current
+    if (element === null) return
+    const next = {
+      top: element.scrollTop > 2,
+      bottom: element.scrollHeight - element.scrollTop - element.clientHeight > 2,
+    }
+    setScrollFades((current) => current.top === next.top && current.bottom === next.bottom ? current : next)
+  }, [])
+
+  useLayoutEffect(() => {
+    const element = routineListRef.current
+    if (element === null) {
+      setScrollFades((current) => current.top || current.bottom ? { top: false, bottom: false } : current)
+      return
+    }
+    updateScrollFades()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(updateScrollFades)
+    observer?.observe(element)
+    for (const child of element.children) {
+      if (child instanceof HTMLElement) observer?.observe(child)
+    }
+    return () => observer?.disconnect()
+  }, [orderedRoutines.length, updateScrollFades])
 
   useEffect(() => () => {
     for (const timer of acknowledgementTimers.current.values()) window.clearTimeout(timer)
@@ -61,6 +92,8 @@ export function TodayPanel({
   function confirmRoutine(routineId: string): void {
     if (acknowledgementTimers.current.has(routineId)) return
     setConfirmingRoutineIds((current) => new Set(current).add(routineId))
+    const reducedMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const timer = window.setTimeout(() => {
       onAcknowledgeRoutine(routineId)
       setConfirmingRoutineIds((current) => {
@@ -69,20 +102,20 @@ export function TodayPanel({
         return next
       })
       acknowledgementTimers.current.delete(routineId)
-    }, 800)
+    }, reducedMotion ? 180 : ROUTINE_ACKNOWLEDGE_DELAY_MS)
     acknowledgementTimers.current.set(routineId, timer)
   }
 
   return (
     <section className="today-panel routine-home-panel" aria-labelledby="today-routines-title">
       <header className="routines-header">
-        <div className="routines-heading-copy">
-          <h1 id="today-routines-title">{greeting}</h1>
+        <h1 id="today-routines-title">{greeting}</h1>
+        <div className="routines-subheader">
           <p>{t('secretary.routineCount', { count: orderedRoutines.length })}</p>
+          <Button type="button" aria-label={t('secretary.refreshRoutines')} title={t('secretary.refreshRoutines')} onClick={onRefresh}>
+            <RefreshCw size={15} aria-hidden="true" />
+          </Button>
         </div>
-        <Button type="button" aria-label={t('secretary.refreshRoutines')} title={t('secretary.refreshRoutines')} onClick={onRefresh}>
-          <RefreshCw size={15} aria-hidden="true" />
-        </Button>
       </header>
 
       <div className="today-panel-body routine-home-body">
@@ -100,50 +133,64 @@ export function TodayPanel({
             <Button type="button" onClick={onConnectSources}>{t('secretary.connectApps')}</Button>
           </div>
         ) : (
-          <div className="routine-card-list">
-            {orderedRoutines.map((routine, index) => {
-              const tone = routineCardTones[index % routineCardTones.length]
-              const confirming = confirmingRoutineIds.has(routine.id)
-              return (
-                <Card className="routine-card" interactive key={routine.id} role="article" size="compact">
-                  <Button
-                    className="routine-card-open"
-                    type="button"
-                    variant="ghost"
-                    aria-label={t('secretary.openRoutine', { title: routine.title })}
-                    onClick={() => onOpenRoutine(routine.id)}
-                  />
-                  <span className="routine-card-heading">
-                    <strong className="routine-card-title">{routine.title}</strong>
-                  </span>
-                  {routine.quote !== undefined && (
-                    <span className="routine-card-quote">{routine.quote}</span>
-                  )}
-                  <span className="routine-card-tags">
-                    <span className={`routine-card-tag routine-card-tag-${tone}`}>
-                      <i aria-hidden="true" />
-                      {routineRecurrenceLabel(routine, t)}
-                    </span>
-                    <span className="routine-card-tag routine-card-tag-app">
-                      <b className="routine-card-app-mark" aria-hidden="true">B</b>
-                      {routine.sourceLabel ?? t('secretary.routineProvider')}
-                    </span>
-                  </span>
-                  <Button
-                    className={`routine-card-acknowledge${confirming ? ' is-confirming' : ''}`}
-                    type="button"
-                    aria-label={t('secretary.acknowledgeRoutine', { title: routine.title })}
-                    aria-busy={confirming}
-                    aria-disabled={confirming}
-                    title={t('secretary.acknowledgeRoutine', { title: routine.title })}
-                    onClick={() => confirmRoutine(routine.id)}
+          <div className="routine-card-list" ref={routineListRef} onScroll={updateScrollFades}>
+            <PopList scrollRoot={routineListRef}>
+              {orderedRoutines.map((routine, index) => {
+                const tone = routineCardTones[index % routineCardTones.length]
+                const confirming = confirmingRoutineIds.has(routine.id)
+                return (
+                  <PopListItem
+                    enterFrom={index === 0 ? 'above' : 'below'}
+                    exitTo="above"
+                    key={routine.id}
                   >
-                    <AnimatedStatusIcon name="check" size={16} active={confirming} />
-                  </Button>
-                </Card>
-              )
-            })}
+                    <Card className="routine-card" interactive role="article" size="compact">
+                      <Button
+                        className="routine-card-open"
+                        type="button"
+                        variant="ghost"
+                        aria-label={t('secretary.openRoutine', { title: routine.title })}
+                        onClick={() => onOpenRoutine(routine.id)}
+                      />
+                      <span className="routine-card-heading">
+                        <strong className="routine-card-title">{routine.title}</strong>
+                      </span>
+                      {routine.quote !== undefined && (
+                        <span className="routine-card-quote">{routine.quote}</span>
+                      )}
+                      <span className="routine-card-tags">
+                        <span className={`routine-card-tag routine-card-tag-${tone}`}>
+                          <i aria-hidden="true" />
+                          {routineRecurrenceLabel(routine, t)}
+                        </span>
+                        <span className="routine-card-tag routine-card-tag-app">
+                          <b className="routine-card-app-mark" aria-hidden="true">B</b>
+                          {routine.sourceLabel ?? t('secretary.routineProvider')}
+                        </span>
+                      </span>
+                      <Button
+                        className={`routine-card-acknowledge${confirming ? ' is-confirming' : ''}`}
+                        type="button"
+                        aria-label={t('secretary.acknowledgeRoutine', { title: routine.title })}
+                        aria-busy={confirming}
+                        aria-disabled={confirming}
+                        title={t('secretary.acknowledgeRoutine', { title: routine.title })}
+                        onClick={() => confirmRoutine(routine.id)}
+                      >
+                        <AnimatedStatusIcon name="checkCircle" size={16} active={confirming} />
+                      </Button>
+                    </Card>
+                  </PopListItem>
+                )
+              })}
+            </PopList>
           </div>
+        )}
+        {orderedRoutines.length > 0 && (
+          <>
+            <span className="routine-fade routine-fade-top" data-visible={scrollFades.top} aria-hidden="true" />
+            <span className="routine-fade routine-fade-bottom" data-visible={scrollFades.bottom} aria-hidden="true" />
+          </>
         )}
       </div>
     </section>
