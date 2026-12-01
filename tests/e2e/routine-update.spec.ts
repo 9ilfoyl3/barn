@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('updates an existing recurring routine without showing Thinking Orbs', async () => {
   const modelServer = await startRoutineUpdateServer()
@@ -25,6 +26,7 @@ test('updates an existing recurring routine without showing Thinking Orbs', asyn
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'routine-update-provider',

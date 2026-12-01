@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('answers a connector inventory question without creating a Task', async () => {
   const requests: Array<Record<string, unknown>> = []
@@ -26,6 +27,7 @@ test('answers a connector inventory question without creating a Task', async () 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (baseUrl) => {
       await window.barn.models.saveCustomProvider({
         id: 'connector-router-provider',

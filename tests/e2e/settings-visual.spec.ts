@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('renders the Comma-style Chinese settings layout with scroll edge blur', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-settings-visual-'))
@@ -21,8 +22,9 @@ test('renders the Comma-style Chinese settings layout with scroll edge blur', as
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.account-row').click()
-    await expect(page.getByRole('menuitem')).toHaveCount(3)
+    await expect(page.getByRole('menuitem')).toHaveCount(4)
     await expect(page.getByRole('menuitem', { name: '本地事件源' })).toBeVisible()
     await page.waitForTimeout(200)
     await page.screenshot({ path: 'test-results/barn-account-menu-zh.png', fullPage: true })

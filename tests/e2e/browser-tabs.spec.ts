@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('creates, switches, and closes real browser tabs', async () => {
   const fixture = await startTabFixture()
@@ -26,6 +27,7 @@ test('creates, switches, and closes real browser tabs', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.locator('.workspace-header').getByRole('button', { name: 'Open browser' }).click()
     const panel = page.getByTestId('browser-panel')
     await expect(panel).toBeVisible()

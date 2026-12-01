@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('cancels an in-progress Router request', async () => {
   const intervals = new Set<NodeJS.Timeout>()
@@ -62,6 +63,7 @@ test('cancels an in-progress Router request', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'cancel-provider',

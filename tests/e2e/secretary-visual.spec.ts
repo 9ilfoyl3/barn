@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('renders the sessionless personal-secretary workspace and structured results', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-secretary-visual-e2e-'))
@@ -21,6 +22,7 @@ test('renders the sessionless personal-secretary workspace and structured result
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
@@ -71,7 +73,7 @@ test('renders the sessionless personal-secretary workspace and structured result
     await expect(page.locator('.app-rail')).toBeVisible()
     await expect(page.locator('.routines-header')).toBeVisible()
     await expect(page.locator('.task-rail')).toBeVisible()
-    await expect(page.locator('.barn-prompt-inline')).toBeVisible()
+    await expect(page.locator('.prompt-bar')).toBeVisible()
 
     const divider = page.locator('.home-pane-divider-routines')
     const dividerLine = divider.locator('.home-pane-divider-line')

@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('opens a real sandboxed PTY with tab completion and control keys', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-terminal-e2e-'))
@@ -9,6 +10,7 @@ test('opens a real sandboxed PTY with tab completion and control keys', async ()
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await openBrowser(page)
     await page.getByTestId('browser-panel').getByRole('button', { name: 'Terminal', exact: true }).click()
     const panel = page.getByTestId('utility-panel')

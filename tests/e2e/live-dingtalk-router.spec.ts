@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Page } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test.skip(
   process.env.BARN_LIVE_CDP_URL === undefined,
@@ -12,6 +13,7 @@ test('answers a multi-step DingTalk request in the Router without creating a Tas
     const page = browser.contexts()[0]?.pages()[0]
     if (page === undefined) throw new Error('The running Barn app has no page')
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     const snapshot = await page.evaluate(() => window.barn.models.getSnapshot())
     expect(snapshot.defaultModel).toBeDefined()
 

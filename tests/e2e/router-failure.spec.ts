@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('shows a durable error when the Router returns an invalid decision', async () => {
   const model = await startInvalidRouterServer()
@@ -25,6 +26,7 @@ test('shows a durable error when the Router returns an invalid decision', async 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'invalid-router-provider',

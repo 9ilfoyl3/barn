@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { routerTaskDecisionJson } from './router-test-helpers'
+import { enterWorkspace } from './workspace'
 
 test('downloads through the built-in browser into the configured Downloads folder', async () => {
   const fixture = await startDownloadFixture()
@@ -32,6 +33,7 @@ test('downloads through the built-in browser into the configured Downloads folde
     await app.evaluate(({ app: electronApp }, path) => electronApp.setPath('downloads', path), downloads)
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'download-provider',

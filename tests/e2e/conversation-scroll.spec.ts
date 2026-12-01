@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('opens a persisted conversation scrolled to the latest message', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-conversation-scroll-e2e-'))
@@ -21,6 +22,7 @@ test('opens a persisted conversation scrolled to the latest message', async () =
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async () => {
       for (let index = 1; index <= 8; index++) {
         await window.barn.threads.appendMessage({

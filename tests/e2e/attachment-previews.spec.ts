@@ -3,8 +3,9 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
-test('renders loading placeholders and office document previews', async () => {
+test('shows prompt-bar chips for office document attachments', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-office-preview-e2e-'))
   const files = await createOfficeFixtures(userData)
   const inheritedEnv = Object.fromEntries(
@@ -23,43 +24,22 @@ test('renders loading placeholders and office document previews', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ dialog }, paths) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: paths })) as typeof dialog.showOpenDialog
     }, files)
 
     await page.getByRole('button', { name: 'Attach', exact: true }).click()
-    await page.getByRole('button', { name: /Files and folders/ }).click()
-    const strip = page.locator('.attachment-strip')
-    await expect(strip).toBeVisible()
-    await expect(page.locator('.attachment-card')).toHaveCount(4)
-    await expect.poll(() => strip.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto')
+    const attachMenu = page.getByRole('listbox', { name: 'Files and folders' })
+    await expect(attachMenu).toBeVisible()
+    await attachMenu.getByRole('option', { name: /Files and folders/ }).click()
 
-    const pdf = page.locator('.attachment-card.attachment-pdf')
-    const word = page.locator('.attachment-card.attachment-document')
-    const slides = page.locator('.attachment-card.attachment-presentation')
-    const sheet = page.locator('.attachment-card.attachment-spreadsheet')
-    await expect(pdf.locator('.attachment-text-preview-pdf')).toContainText('PDF preview')
-    await expect(word.locator('.attachment-text-preview-document')).toContainText('Word preview')
-    await expect(slides.locator('.attachment-text-preview-presentation')).toContainText('Deck preview')
-    await expect(sheet.locator('.attachment-text-preview-spreadsheet')).toContainText('Name')
-    await expect.poll(() => page.locator('.attachment-text-preview').evaluateAll((previews) => previews.map((preview) => getComputedStyle(preview).borderTopWidth))).toEqual(['0px', '0px', '0px', '0px'])
-    await expect(page.locator('.attachment-preview-loading')).toHaveCount(0)
-    const removeGeometry = await pdf.locator('.attachment-remove').evaluate((button) => {
-      const style = getComputedStyle(button)
-      const rect = button.getBoundingClientRect()
-      return {
-        width: rect.width,
-        height: rect.height,
-        paddingLeft: style.paddingLeft,
-        paddingRight: style.paddingRight,
-        borderRadius: style.borderRadius,
-      }
-    })
-    expect(Math.abs(removeGeometry.width - removeGeometry.height)).toBeLessThanOrEqual(1)
-    expect(removeGeometry.paddingLeft).toBe('0px')
-    expect(removeGeometry.paddingRight).toBe('0px')
-    expect(Number.parseFloat(removeGeometry.borderRadius)).toBeGreaterThanOrEqual(removeGeometry.width / 2)
-    await page.screenshot({ path: 'test-results/barn-office-attachment-previews.png', fullPage: true })
+    const chips = page.locator('.prompt-bar__chip')
+    await expect(chips).toHaveCount(4)
+    await expect(chips).toContainText(['preview.pdf', 'preview.docx', 'preview.pptx', 'preview.xlsx'])
+    await expect(chips.getByRole('button')).toHaveCount(4)
+    await expect(attachMenu).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/barn-office-attachment-chips.png', fullPage: true })
   } finally {
     await app.close()
   }

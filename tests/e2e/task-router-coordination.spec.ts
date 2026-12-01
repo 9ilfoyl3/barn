@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('lets exactly one Task authority answer a Task-detail message', async () => {
   const model = await startTaskRouterModelServer()
@@ -25,6 +26,7 @@ test('lets exactly one Task authority answer a Task-detail message', async () =>
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({

@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('opens the personal secretary workspace and model configuration', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-secretary-e2e-'))
@@ -21,6 +22,7 @@ test('opens the personal secretary workspace and model configuration', async () 
   try {
     const window = await app.firstWindow()
     await window.waitForLoadState('domcontentloaded')
+    await enterWorkspace(window)
     await window.locator('.app-shell').evaluate(async (element) => {
       await Promise.all(element.getAnimations().map((animation) => animation.finished))
     })
@@ -78,6 +80,7 @@ test('does not persist a Session before the first message and exposes no Session
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.getByRole('button', { name: /New session/i })).toHaveCount(0)
     await expect(page.locator('.session-row')).toHaveCount(0)
     await expect(page.locator('.secretary-presence')).toBeVisible()
@@ -119,6 +122,7 @@ test('applies and persists a Simplified Chinese language preference', async () =
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(() => window.localStorage.setItem('barn.language', 'zh-CN'))
     await page.reload()
 
@@ -166,6 +170,7 @@ test('applies and persists a Simplified Chinese language preference', async () =
   try {
     const page = await restoredApp.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
     await expect(page.getByRole('heading', { name: '你起个头，剩下的交给 Barn' })).toBeVisible()
   } finally {

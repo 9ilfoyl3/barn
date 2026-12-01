@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('streams a multi-turn conversation with attachments', async () => {
   let requestCount = 0
@@ -34,6 +35,7 @@ test('streams a multi-turn conversation with attachments', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'mock-provider',
@@ -65,8 +67,9 @@ test('streams a multi-turn conversation with attachments', async () => {
     }, attachmentPath)
 
     await page.getByRole('button', { name: 'Attach', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Attach' }).getByRole('button', { name: /Files and folders/ }).click()
-    await expect(page.locator('.attachment-card.attachment-pdf')).toContainText('contract.pdf')
+    const attachMenu = page.getByRole('listbox', { name: 'Files and folders' })
+    await attachMenu.getByRole('option', { name: /Files and folders/ }).click()
+    await expect(page.locator('.prompt-bar__chip')).toContainText('contract.pdf')
     expect(await page.evaluate(() => window.barn.sessions.list())).toHaveLength(0)
 
     const composer = page.getByLabel('Message Barn')
@@ -88,7 +91,7 @@ test('streams a multi-turn conversation with attachments', async () => {
       const surface = document.querySelector('.conversation-surface')!
       const view = document.querySelector('.conversation-view')!
       const dock = document.querySelector('.composer-dock')!
-      const composerElement = document.querySelector('.barn-prompt-input')!
+      const composerElement = document.querySelector('.prompt-bar')!
       const messageList = document.querySelector('.message-list')!
       const dockBackdrop = getComputedStyle(dock, '::before')
       return {
@@ -160,6 +163,7 @@ test('selects a working directory and attaches a folder', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'workspace-provider',
@@ -195,26 +199,24 @@ test('selects a working directory and attaches a folder', async () => {
     await page.getByRole('button', { name: 'Files' }).click()
     await expect(page.locator('.composer-project')).toContainText('selected-project')
     await page.getByRole('button', { name: 'Attach', exact: true }).click()
-    const addDialog = page.getByRole('dialog', { name: 'Attach' })
-    await expect(addDialog).toBeVisible()
-    const addPopoverMotion = await addDialog.evaluate((element) => {
+    const addMenu = page.getByRole('listbox', { name: 'Files and folders' })
+    await expect(addMenu).toBeVisible()
+    const addMenuStyle = await addMenu.evaluate((element) => {
       const style = getComputedStyle(element)
-      return { transitionProperty: style.transitionProperty, zIndex: style.zIndex }
+      return { zIndex: style.zIndex }
     })
-    expect(addPopoverMotion.transitionProperty.length).toBeGreaterThan(0)
+    expect(Number.parseInt(addMenuStyle.zIndex, 10)).toBeGreaterThan(0)
     await page.waitForTimeout(250)
     await page.screenshot({ path: 'test-results/barn-composer-add-menu.png', fullPage: true })
-    await addDialog.getByRole('button', { name: /Files and folders/ }).click()
-    await expect(page.locator('.attachment-card.attachment-folder')).toContainText('reference-folder')
-    await expect(page.locator('.attachment-card.attachment-pdf')).toContainText('document.pdf')
-    await expect(page.locator('.attachment-card.attachment-image img')).toHaveAttribute('src', /^data:image\/png;base64,/)
-    await expect(page.locator('.attachment-card.attachment-text .attachment-text-preview')).toContainText('Project notes')
-    await expect(page.locator('.attachment-card')).toHaveCount(4)
-    await expect(addDialog).toBeHidden()
+    await addMenu.getByRole('option', { name: /Files and folders/ }).click()
+    const attachmentChips = page.locator('.prompt-bar__chip')
+    await expect(attachmentChips).toHaveCount(4)
+    await expect(attachmentChips).toContainText(['reference-folder', 'document.pdf', 'preview.png', 'notes.md'])
+    await expect(addMenu).toHaveCount(0)
     await page.waitForTimeout(250)
     const composerAlignment = await page.evaluate(() => {
       const workspace = document.querySelector('.composer-project')!.getBoundingClientRect()
-      const composer = document.querySelector('.composer')!.getBoundingClientRect()
+      const composer = document.querySelector('.prompt-bar')!.getBoundingClientRect()
       return { bottomGap: composer.top - workspace.bottom }
     })
     expect(composerAlignment.bottomGap).toBeCloseTo(8, 0)
@@ -281,6 +283,7 @@ test('selects a configured model and reasoning effort from the composer', async 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'reasoning-provider',
@@ -320,263 +323,35 @@ test('selects a configured model and reasoning effort from the composer', async 
     }, baseUrl)
     await page.reload()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
 
-    const modelTrigger = page.locator('.composer-model')
+    const modelTrigger = page.getByRole('button', { name: 'Choose model' })
     await expect(modelTrigger).toContainText('Reasoning Model')
-    await expect(modelTrigger).toContainText('High')
-    await modelTrigger.hover()
-    await page.waitForTimeout(220)
-    const modelTriggerStyle = await modelTrigger.evaluate((button) => {
-      const trigger = getComputedStyle(button)
-      const name = getComputedStyle(button.querySelector('strong')!)
-      const effort = getComputedStyle(button.querySelector('em')!)
-      return {
-        borderTopWidth: trigger.borderTopWidth,
-        backgroundColor: trigger.backgroundColor,
-        borderRadius: trigger.borderRadius,
-        nameOverflow: name.overflow,
-        nameTextOverflow: name.textOverflow,
-        effortBorderWidth: effort.borderTopWidth,
-        effortBackground: effort.backgroundColor,
-        effortPaddingLeft: effort.paddingLeft,
-      }
-    })
-    expect(modelTriggerStyle.borderTopWidth).toBe('0px')
-    expect(modelTriggerStyle.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-    expect(Number.parseFloat(modelTriggerStyle.borderRadius)).toBeGreaterThanOrEqual(999)
-    expect(modelTriggerStyle.nameOverflow).toBe('visible')
-    expect(modelTriggerStyle.nameTextOverflow).toBe('clip')
-    expect(modelTriggerStyle.effortBorderWidth).toBe('0px')
-    expect(modelTriggerStyle.effortBackground).toBe('rgba(0, 0, 0, 0)')
-    expect(modelTriggerStyle.effortPaddingLeft).toBe('0px')
-    await page.screenshot({ path: 'test-results/barn-model-trigger.png', fullPage: true })
+    await modelTrigger.click()
+    const modelMenu = page.locator('.prompt-bar__menu[data-kind="model"]')
+    await expect(modelMenu).toBeVisible()
+    await expect(modelMenu.getByRole('option')).toHaveCount(2)
+    await modelMenu.getByRole('option', { name: /Fast Model/ }).click()
+    await expect(modelTrigger).toContainText('Fast Model')
+    await expect(page.getByRole('button', { name: 'Effort' })).toHaveCount(0)
 
     await modelTrigger.click()
-    await expect(page.locator('#composer-model-picker')).toHaveClass(/open/)
-    await expect(page.locator('.model-picker-menu-row')).toHaveCount(2)
-    await expect(page.locator('.model-picker-menu-row.active')).toHaveCount(0)
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
-    const menu = page.locator('#composer-model-picker .model-picker-menu')
-    await page.waitForTimeout(300)
-    const initialMenuBox = await menu.boundingBox()
-    if (initialMenuBox === null) throw new Error('Model picker menu did not render')
-    await page.locator('.model-picker-menu-row').first().hover()
-    await expect(page.locator('.model-picker-submenu')).toBeVisible()
-    const modelSubmenuMotion = await page.locator('.model-picker-submenu').evaluate((element) => {
-      const style = getComputedStyle(element)
-      return {
-        className: element.className,
-        animationName: style.animationName,
-        animationDuration: Number.parseFloat(style.animationDuration),
-      }
-    })
-    expect(modelSubmenuMotion.className).toContain('secondary-menu')
-    expect(modelSubmenuMotion.animationName).toContain('secondary-menu-enter')
-    expect(modelSubmenuMotion.animationDuration).toBeGreaterThan(0)
-    await expect(page.getByText('Choose model', { exact: true })).toBeVisible()
-    await expect(page.locator('.model-picker-submenu input')).toHaveCount(0)
-    await expect(page.locator('.model-option small')).toHaveCount(0)
-    await expect(page.locator('.model-option')).toHaveCount(2)
-    await expect(page.getByRole('option', { name: /Reasoning Model/ })).toBeVisible()
-    await expect(page.getByRole('option', { name: /Fast Model/ })).toBeVisible()
-    const menuRowBorder = await page.locator('.model-picker-menu-row').first().evaluate((row) => (
-      getComputedStyle(row).borderTopWidth
-    ))
-    expect(menuRowBorder).toBe('0px')
-    const selectedModelLayout = await page.locator('.model-option.active').evaluate((option) => {
-      const name = option.querySelector('span')!.getBoundingClientRect()
-      const check = option.querySelector('svg')!.getBoundingClientRect()
-      return {
-        nameCenter: name.top + name.height / 2,
-        checkCenter: check.top + check.height / 2,
-        nameRight: name.right,
-        checkLeft: check.left,
-        optionHeight: option.getBoundingClientRect().height,
-      }
-    })
-    expect(Math.abs(selectedModelLayout.nameCenter - selectedModelLayout.checkCenter)).toBeLessThanOrEqual(1)
-    expect(selectedModelLayout.checkLeft).toBeGreaterThan(selectedModelLayout.nameRight)
-    expect(selectedModelLayout.optionHeight).toBeLessThanOrEqual(40)
-    await page.screenshot({ path: 'test-results/barn-model-list.png', fullPage: true })
-    expect(await menu.boundingBox()).toEqual(initialMenuBox)
-    const pickerClipping = await page.evaluate(() => ({
-      viewOverflow: getComputedStyle(document.querySelector('.conversation-view')!).overflow,
-      bodyOverflow: getComputedStyle(document.querySelector('.workspace-body')!).overflow,
-    }))
-    expect(pickerClipping).toEqual({ viewOverflow: 'visible', bodyOverflow: 'visible' })
-    const pickerMotion = await page.locator('#composer-model-picker').evaluate((element) => {
-      const style = getComputedStyle(element)
-      return {
-        property: style.transitionProperty,
-        duration: Number.parseFloat(style.transitionDuration),
-      }
-    })
-    expect(pickerMotion.property).toContain('opacity')
-    expect(pickerMotion.property).toContain('transform')
-    expect(pickerMotion.duration).toBeGreaterThan(0)
-
-    await page.locator('.model-picker-menu-row').nth(1).hover()
-    const effortSlider = page.getByRole('slider', { name: 'Effort' })
-    await expect(effortSlider).toBeVisible()
-    await expect(page.locator('.effort-card-icon')).toHaveCount(0)
-    await expect(page.locator('.effort-card').getByText('Effort', { exact: true })).toHaveCount(0)
-    const effortLayout = await page.locator('.effort-card').evaluate((element) => {
-      const panel = element.closest('.model-picker-submenu')!.getBoundingClientRect()
-      const header = element.querySelector('.effort-card-header')!.getBoundingClientRect()
-      const model = element.querySelector('.effort-card-model')!.getBoundingClientRect()
-      const slider = element.querySelector('.effort-slider')!.getBoundingClientRect()
-      const title = element.querySelector('.effort-card-title')!.getBoundingClientRect()
-      return {
-        topInset: header.top - panel.top,
-        headerToModel: model.top - header.bottom,
-        modelToSlider: slider.top - model.bottom,
-        bottomInset: panel.bottom - slider.bottom,
-        titleCenterOffset: Math.abs((title.left + title.right) / 2 - (header.left + header.right) / 2),
-        modelCenterOffset: Math.abs((model.left + model.right) / 2 - (slider.left + slider.right) / 2),
-      }
-    })
-    expect(effortLayout.topInset).toBeGreaterThanOrEqual(8)
-    expect(effortLayout.headerToModel).toBeGreaterThanOrEqual(6)
-    expect(effortLayout.modelToSlider).toBeGreaterThanOrEqual(8)
-    expect(effortLayout.bottomInset).toBeGreaterThanOrEqual(6)
-    expect(effortLayout.titleCenterOffset).toBeLessThan(1)
-    expect(effortLayout.modelCenterOffset).toBeLessThan(1)
-    expect(await menu.boundingBox()).toEqual(initialMenuBox)
-    const panelLayout = await page.evaluate(() => {
-      const panel = document.querySelector('.model-picker-submenu')!.getBoundingClientRect()
-      const submenu = document.querySelector<HTMLElement>('.model-picker-submenu')!
-      const menuRect = document.querySelector('#composer-model-picker .model-picker-menu')!.getBoundingClientRect()
-      return {
-        panelLeft: panel.left,
-        panelRight: panel.right,
-        panelWidth: panel.width,
-        menuLeft: menuRect.left,
-        menuRight: menuRect.right,
-        side: submenu.dataset.side,
-        viewportWidth: window.innerWidth,
-      }
-    })
-    const expectedSide = panelLayout.viewportWidth - panelLayout.menuRight - 12
-      >= panelLayout.panelWidth + 8
-      ? 'right'
-      : 'left'
-    expect(panelLayout.side).toBe(expectedSide)
-    if (expectedSide === 'right') {
-      expect(panelLayout.panelLeft).toBeGreaterThan(panelLayout.menuRight)
-    } else {
-      expect(panelLayout.panelRight).toBeLessThan(panelLayout.menuLeft)
-    }
-    expect(panelLayout.panelWidth).toBeCloseTo(252, 0)
-    expect(panelLayout.panelRight).toBeLessThanOrEqual(panelLayout.viewportWidth)
-    expect(panelLayout.panelLeft).toBeGreaterThanOrEqual(0)
-    const sliderBox = await effortSlider.boundingBox()
-    if (sliderBox === null) throw new Error('Effort slider did not render')
-    await page.mouse.click(sliderBox.x + 2, sliderBox.y + sliderBox.height / 2)
-    await expect(page.locator('.effort-card-title strong')).toContainText('Low')
-    await expect(page.locator('.composer-model')).toContainText('Low')
-    await page.waitForTimeout(260)
-    const minSliderGeometry = await page.evaluate(() => {
-      const track = document.querySelector('.effort-slider')!.getBoundingClientRect()
-      const thumb = document.querySelector('.effort-slider-thumb')!.getBoundingClientRect()
-      return {
-        top: thumb.top - track.top,
-        bottom: track.bottom - thumb.bottom,
-        left: thumb.left - track.left,
-      }
-    })
-    expect(minSliderGeometry.top).toBeCloseTo(4, 1)
-    expect(minSliderGeometry.bottom).toBeCloseTo(4, 1)
-    expect(minSliderGeometry.left).toBeCloseTo(4, 1)
-    await page.mouse.click(sliderBox.x + sliderBox.width * 0.52, sliderBox.y + sliderBox.height / 2)
-    await expect(page.locator('.effort-card-title strong')).toContainText('High')
-    const mediumFillGeometry = await page.evaluate(() => {
-      const track = document.querySelector('.effort-slider')!.getBoundingClientRect()
-      const fill = document.querySelector('.effort-slider-fill')!.getBoundingClientRect()
-      const fillStyle = getComputedStyle(document.querySelector('.effort-slider-fill')!)
-      const passedDots = document.querySelectorAll('.effort-slider-dot.passed')
-      const currentDot = passedDots[passedDots.length - 1]?.getBoundingClientRect()
-      return {
-        trackWidth: track.width,
-        fillWidth: fill.width,
-        fillHeight: fill.height,
-        dotRight: currentDot?.right ?? Number.NaN,
-        fillRight: fill.right,
-        radius: Number.parseFloat(fillStyle.borderRadius),
-        transform: fillStyle.transform,
-      }
-    })
-    expect(mediumFillGeometry.fillWidth).toBeGreaterThan(0)
-    expect(mediumFillGeometry.fillWidth).toBeLessThan(mediumFillGeometry.trackWidth)
-    expect(mediumFillGeometry.fillRight - mediumFillGeometry.dotRight).toBeGreaterThanOrEqual(3.5)
-    expect(mediumFillGeometry.radius).toBeGreaterThanOrEqual(mediumFillGeometry.fillHeight / 2)
-    expect(mediumFillGeometry.transform).toBe('none')
-    await page.screenshot({ path: 'test-results/barn-effort-medium.png', fullPage: true })
-    await page.mouse.move(sliderBox.x + sliderBox.width * 0.96, sliderBox.y + sliderBox.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(sliderBox.x + sliderBox.width * 0.98, sliderBox.y + sliderBox.height / 2, { steps: 4 })
-    await page.mouse.up()
-    await expect(page.locator('.effort-card-title strong')).toContainText('Max')
-    await expect(effortSlider).toHaveAttribute('aria-valuetext', 'Max')
-    await expect(page.locator('.composer-model')).toContainText('Max')
-    await page.waitForTimeout(260)
-    const sliderGeometry = await page.evaluate(() => {
-      const track = document.querySelector('.effort-slider')!.getBoundingClientRect()
-      const thumb = document.querySelector('.effort-slider-thumb')!.getBoundingClientRect()
-      const fill = document.querySelector('.effort-slider-fill')!.getBoundingClientRect()
-      return {
-        top: thumb.top - track.top,
-        right: track.right - thumb.right,
-        bottom: track.bottom - thumb.bottom,
-        fillWidth: fill.width,
-        trackWidth: track.width,
-      }
-    })
-    expect(sliderGeometry.top).toBeCloseTo(4, 1)
-    expect(sliderGeometry.right).toBeCloseTo(4, 1)
-    expect(sliderGeometry.bottom).toBeCloseTo(4, 1)
-    expect(sliderGeometry.fillWidth).toBeCloseTo(sliderGeometry.trackWidth, 1)
-    await page.screenshot({ path: 'test-results/barn-model-picker.png', fullPage: true })
-
+    await modelMenu.getByRole('option', { name: /Reasoning Model/ }).click()
+    const effortTrigger = page.getByRole('button', { name: 'Effort' })
+    await expect(effortTrigger).toContainText('High')
+    await effortTrigger.click()
+    const effortDialog = page.locator('.prompt-bar__menu[data-kind="effort"]')
+    await expect(effortDialog).toBeVisible()
+    const slider = effortDialog.getByRole('slider', { name: 'Effort' })
+    await expect(slider).toHaveAttribute('aria-valuetext', 'High')
+    await slider.focus()
+    await page.keyboard.press('End')
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Max')
+    await expect(effortTrigger).toContainText('Max')
     await page.keyboard.press('Escape')
-    await expect(page.locator('#composer-model-picker')).not.toHaveClass(/open/)
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
-    await page.evaluate(() => {
-      const picker = document.querySelector<HTMLElement>('.model-picker')!
-      picker.style.transform = 'translateX(-420px)'
-    })
-    await page.locator('.composer-model').evaluate((element) => (element as HTMLElement).click())
-    await expect(page.locator('#composer-model-picker')).toHaveClass(/open/)
-    await page.locator('.model-picker-menu-row').nth(1).evaluate((element) => (element as HTMLElement).click())
-    await expect(page.locator('.model-picker-submenu')).toHaveAttribute('data-side', 'right')
-    const rightPlacement = await page.evaluate(() => {
-      const panel = document.querySelector('.model-picker-submenu')!.getBoundingClientRect()
-      const menuRect = document.querySelector('#composer-model-picker .model-picker-menu')!.getBoundingClientRect()
-      return { panelLeft: panel.left, menuRight: menuRect.right }
-    })
-    expect(rightPlacement.panelLeft).toBeGreaterThan(rightPlacement.menuRight)
-    const composer = page.getByLabel('Message Barn')
-    await composer.focus()
-    await expect(page.locator('#composer-model-picker')).not.toHaveClass(/open/)
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
+    await expect(effortDialog).toHaveCount(0)
 
-    await page.locator('.composer-model').evaluate((element) => (element as HTMLElement).click())
-    await page.locator('.model-picker-menu-row').nth(1).evaluate((element) => (element as HTMLElement).click())
-    await expect(page.locator('.model-picker-submenu')).toBeVisible()
-    await page.mouse.click(8, 8)
-    await expect(page.locator('#composer-model-picker')).not.toHaveClass(/open/)
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
-
-    await page.locator('.composer-model').evaluate((element) => (element as HTMLElement).click())
-    await page.locator('.model-picker-menu-row').nth(1).evaluate((element) => (element as HTMLElement).click())
-    await expect(page.locator('.model-picker-submenu')).toBeVisible()
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    await expect(page.locator('#composer-model-picker')).not.toHaveClass(/open/)
-    await expect(page.locator('.model-picker-submenu')).toHaveCount(0)
-
-    await page.keyboard.press('Escape')
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('.model-picker')!.style.transform = ''
-    })
+    const composer = page.locator('.prompt-bar__input')
     await composer.fill('Use max effort')
     await composer.press('Enter')
     await expect(page.getByText('Reasoning reply')).toBeVisible({ timeout: 15_000 })
@@ -614,6 +389,7 @@ test('keeps Router execution activity out of the visible thread', async () => {
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (baseUrl) => {
       await window.barn.models.saveCustomProvider({
         id: 'router-visible-provider',

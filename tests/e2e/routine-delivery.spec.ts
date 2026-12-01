@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('delivers a due routine as a chat message without placing it in Tasks', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-routine-delivery-e2e-'))
@@ -21,6 +22,7 @@ test('delivers a due routine as a chat message without placing it in Tasks', asy
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async () => {
       await window.barn.tasks.create({
         title: '提醒：带衣服',
@@ -75,6 +77,7 @@ test('delivers a due routine as a chat message without placing it in Tasks', asy
     await expect(page.locator('.proactive-message')).toContainText('提醒：带衣服。')
     await page.reload()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.locator('.routine-card')).toHaveCount(0)
     await expect(page.locator('.proactive-message')).toContainText('提醒：带衣服。')
     await expect(page.locator('.task-rail-card')).toHaveCount(0)

@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { enterWorkspace } from './workspace'
 
 test('keeps the React Bits composer stable after typing, deleting, and expanding', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-composer-input-e2e-'))
@@ -21,6 +22,7 @@ test('keeps the React Bits composer stable after typing, deleting, and expanding
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async () => {
       await window.barn.threads.appendMessage({ role: 'user', content: '查看今天的科技新闻。', metadata: { routerRequestId: 'composer-spacing-r1' } })
       await window.barn.threads.appendMessage({ role: 'assistant', content: '这是今天的科技新闻摘要，用于检查输入框增高后的消息间距。', metadata: { routerRequestId: 'composer-spacing-r1' } })

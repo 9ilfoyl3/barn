@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('runs independent Tasks in parallel and keeps Worker progress out of the main Thread', async () => {
   const model = await startParallelModelServer()
@@ -25,6 +26,7 @@ test('runs independent Tasks in parallel and keeps Worker progress out of the ma
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'parallel-provider',

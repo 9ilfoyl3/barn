@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('guard nudges a silent worker once, pauses the task, and persists both run attempts', async () => {
   test.setTimeout(60_000)
@@ -31,6 +32,7 @@ test('guard nudges a silent worker once, pauses the task, and persists both run 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({

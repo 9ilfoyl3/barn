@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { routerTaskDecisionJson } from './router-test-helpers'
+import { enterWorkspace } from './workspace'
 
 test('observes and acts inside open Shadow DOM and same-origin iframes', async () => {
   const fixture = await startNestedFixture()
@@ -30,6 +31,7 @@ test('observes and acts inside open Shadow DOM and same-origin iframes', async (
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'nested-provider',

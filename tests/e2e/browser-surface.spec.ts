@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('opens a real browser split without mounting an idle agent screen', async () => {
   const fixture = await startBrowserFixture()
@@ -26,6 +27,7 @@ test('opens a real browser split without mounting an idle agent screen', async (
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await expect(page.getByTestId('agent-screen')).toHaveCount(0)
     await expect(page.getByTestId('browser-panel')).toHaveCount(0)
     await expect(page.locator('.app-shell')).not.toHaveClass(/sidebar-collapsed/)

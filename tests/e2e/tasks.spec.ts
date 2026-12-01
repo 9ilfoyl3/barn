@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('runs queued tasks in the background and preserves their Session transcript', async () => {
   const server = await startMockModelServer('Background task completed.')
@@ -26,6 +27,7 @@ test('runs queued tasks in the background and preserves their Session transcript
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'task-provider',
@@ -114,6 +116,7 @@ test('shows needs-you, in-progress, and completed task columns with usable actio
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
@@ -220,6 +223,7 @@ test('creates a new task from the task board and opens its detail page', async (
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'new-task-provider',
@@ -280,6 +284,7 @@ test('opens a task agent conversation with properties and accepts a follow-up me
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.evaluate(async (url) => {
@@ -504,6 +509,7 @@ test('records a person approval without letting the renderer own Task completion
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await page.evaluate(async (url) => {
       await window.barn.models.saveCustomProvider({
         id: 'approval-provider',

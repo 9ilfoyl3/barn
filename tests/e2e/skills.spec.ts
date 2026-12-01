@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterWorkspace } from './workspace'
 
 test('manages local skills from the Plugins page and exposes them to the Agent bridge', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-skills-e2e-'))
@@ -41,6 +42,7 @@ test('manages local skills from the Plugins page and exposes them to the Agent b
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await enterWorkspace(page)
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await page.locator('.app-rail-button', { hasText: 'Plugins' }).click()
     await page.getByRole('tab', { name: 'Skills' }).click()
@@ -146,7 +148,6 @@ test('manages local skills from the Plugins page and exposes them to the Agent b
     const commandMenu = page.getByRole('listbox', { name: 'Skill commands' })
     await expect(commandMenu).toBeVisible()
     await expect(commandMenu.getByRole('option')).toHaveCount(5)
-    await expect(commandMenu).toContainText('Type to search 5 skills')
     await page.screenshot({ path: 'test-results/barn-skill-command-menu.png', fullPage: true })
     await composer.fill('/launch')
     await commandMenu.getByRole('option', { name: /\/launch-brief/ }).click()
