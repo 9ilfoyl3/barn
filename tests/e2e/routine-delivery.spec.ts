@@ -68,6 +68,8 @@ test('delivers a due routine as a chat message without placing it in Tasks', asy
       return { actual, expected }
     })
     expect(confirmingColors.actual).toBe(confirmingColors.expected)
+    await page.waitForTimeout(700)
+    await expect(page.locator('.routine-card')).toHaveCount(1)
     await page.screenshot({ path: 'test-results/barn-routine-card-confirming.png', fullPage: true })
     await expect(page.locator('.routine-card')).toHaveCount(0)
     await expect(page.locator('.proactive-message')).toContainText('提醒：带衣服。')
