@@ -4,7 +4,6 @@ import {
   Bot,
   ChevronRight,
   CircleAlert,
-  CircleCheck,
   CircleX,
   Inbox,
   LoaderCircle,
@@ -286,7 +285,7 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
     visibleColumns.push({
       key: 'completed',
       title: t('tasks.status.completed'),
-      icon: <CircleCheck size={16} aria-hidden="true" />,
+      icon: <AnimatedStatusIcon name="checkCircle" size={16} animateOnMount />,
       tasks: completed,
     })
   }

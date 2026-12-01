@@ -6,7 +6,6 @@ import {
   Check,
   Circle,
   CircleAlert,
-  CircleCheck,
   CircleX,
   Clock3,
   Folder,
@@ -19,15 +18,15 @@ import {
   Route,
   Sparkles,
 } from 'lucide-react'
+import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentDescriptor, SessionLiveEvent, Task } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
-import { AttachmentStrip } from './AttachmentStrip'
 import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
+import PromptBar from './components/PromptBar'
 import { ConversationParts, PendingThinking } from './ConversationParts'
 import { MessageBubble, MessageBubbleGroup } from '@/components/beui/components/agents/message-bubble'
 import { ReplyGuideGroup } from './ReplyGuideGroup'
-import { PromptInput } from '@/components/beui/components/agents/prompt-input'
 import { useErrorToast } from './notifications'
 import {
   applyLiveEvent,
@@ -502,7 +501,7 @@ export function TaskDetailPage({
                 disabled={statusBusy}
                 onClick={() => void updateStatus('completed')}
               >
-                <CircleCheck size={14} aria-hidden="true" />
+                <AnimatedStatusIcon name="checkCircle" size={14} animateOnMount />
                 <span>{t('tasks.markComplete')}</span>
               </Button>
               <Button
@@ -518,37 +517,39 @@ export function TaskDetailPage({
           </div>
 
           <div className="task-detail-composer-dock">
-            {attachments.length > 0 && (
-              <AttachmentStrip
-                files={attachments}
-                onRemove={(path) => setAttachments((current) => current.filter((item) => item.path !== path))}
-              />
-            )}
-            <PromptInput
-              addActionLabel={t('conversation.attach')}
-              actions={[{
-                value: 'attach',
-                label: t('conversation.filesAndFolders'),
-                description: t('conversation.addMenuTitle'),
-                icon: <Paperclip size={15} />,
-              }]}
-              aria-label={t('tasks.messageTaskAgent')}
-              className="barn-prompt-input task-detail-prompt-input"
-              loading={pending}
+            <PromptBar
+              addLabel={t('conversation.attach')}
+              ariaLabel={t('tasks.messageTaskAgent')}
+              attachments={attachments}
+              background="var(--composer-bg)"
+              busy={pending}
+              className="barn-prompt-bar task-detail-prompt-input"
+              color="var(--text)"
+              efforts={[]}
+              getAttachmentLabel={(file) => attachmentDisplayName(file)}
               maxRows={4}
-              minRows={1}
-              onAction={(action) => {
-                if (action === 'attach') void attachFiles()
-              }}
-              onSubmit={(value) => void sendPrompt(value)}
+              menuBackground="var(--panel-raised)"
+              models={[]}
+              onAttach={() => attachFiles()}
+              onAttachmentsChange={setAttachments}
               onStop={() => void cancelRun()}
+              onSend={(value) => void sendPrompt(value)}
               onValueChange={setInput}
               placeholder={t('tasks.chatPlaceholder')}
+              radius={20}
               sendLabel={t('conversation.sendMessage')}
-              stopping={stopping}
-              stoppingLabel={t('conversation.stoppingResponse')}
+              sources={[{
+                key: 'files',
+                name: t('conversation.filesAndFolders'),
+                description: t('conversation.addMenuTitle'),
+                icon: Attachment01Icon,
+                attach: true,
+              }]}
+              sourcesLabel={t('conversation.filesAndFolders')}
+              sparkColor="var(--accent)"
               stopLabel={t('conversation.stopResponse')}
               value={input}
+              width={700}
             />
           </div>
         </section>

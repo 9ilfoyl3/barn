@@ -1,10 +1,11 @@
-import { Bookmark, CircleCheck, CircleX, ListTodo, LoaderCircle } from 'lucide-react'
+import { Bookmark, CircleX, ListTodo, LoaderCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Task, TaskStatus } from '../shared/models'
 import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
+import { PopList, PopListItem } from './components/PopList'
 
 export type TaskRailFilter = 'active' | 'review' | 'completed' | 'cancelled'
 
@@ -98,51 +99,58 @@ export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
             </div>
           ) : (
             <div className="task-rail-list" key={filter}>
-              {visibleTasks.map((task) => {
-                const statusLabel = taskStatusLabel(task, t)
-                return (
-                  <Card
-                    className={`task-rail-card task-rail-card-${task.status}`}
-                    interactive
-                    key={task.id}
-                    role="article"
-                    size="compact"
-                    onClick={(event) => {
-                      if (event.target === event.currentTarget) onOpenTask(task)
-                    }}
-                  >
-                    <Button
-                      aria-label={`${t('tasks.openDetails')}: ${task.title}`}
-                      className="task-rail-card-open"
-                      type="button"
-                      variant="ghost"
-                      onClick={() => onOpenTask(task)}
-                    />
-                    <span className={`task-rail-state task-rail-state-${task.status}`} aria-hidden="true">
-                      <TaskStatusIcon status={task.status} />
-                    </span>
-                    <span className="task-rail-card-main">
-                      <strong>{task.title}</strong>
-                      <span className="task-rail-tags">
-                        <span className={`task-rail-tag task-rail-tag-category task-rail-tag-category-${task.status}`}>
-                          <i aria-hidden="true" />
-                          {task.kind === 'reminder' ? t('secretary.reminderTag') : t('secretary.workTag')}
+              <PopList scrollRoot={scrollRef}>
+                {visibleTasks.map((task, index) => {
+                  const statusLabel = taskStatusLabel(task, t)
+                  return (
+                    <PopListItem
+                      enterFrom={index === 0 ? 'above' : 'below'}
+                      exitTo="above"
+                      key={task.id}
+                    >
+                      <Card
+                        className={`task-rail-card task-rail-card-${task.status}`}
+                        interactive
+                        role="article"
+                        size="compact"
+                        onClick={(event) => {
+                          if (event.target === event.currentTarget) onOpenTask(task)
+                        }}
+                      >
+                        <Button
+                          aria-label={`${t('tasks.openDetails')}: ${task.title}`}
+                          className="task-rail-card-open"
+                          type="button"
+                          variant="ghost"
+                          onClick={() => onOpenTask(task)}
+                        />
+                        <span className={`task-rail-state task-rail-state-${task.status}`} aria-hidden="true">
+                          <TaskStatusIcon status={task.status} />
                         </span>
-                        <span className={`task-rail-tag task-rail-tag-app task-rail-tag-app-${task.origin}`}>
-                          <b className="task-rail-app-mark" aria-hidden="true">
-                            {task.origin === 'automation' ? 'B' : 'Y'}
-                          </b>
-                          {task.origin === 'automation' ? t('secretary.automation') : t('secretary.you')}
+                        <span className="task-rail-card-main">
+                          <strong>{task.title}</strong>
+                          <span className="task-rail-tags">
+                            <span className={`task-rail-tag task-rail-tag-category task-rail-tag-category-${task.status}`}>
+                              <i aria-hidden="true" />
+                              {task.kind === 'reminder' ? t('secretary.reminderTag') : t('secretary.workTag')}
+                            </span>
+                            <span className={`task-rail-tag task-rail-tag-app task-rail-tag-app-${task.origin}`}>
+                              <b className="task-rail-app-mark" aria-hidden="true">
+                                {task.origin === 'automation' ? 'B' : 'Y'}
+                              </b>
+                              {task.origin === 'automation' ? t('secretary.automation') : t('secretary.you')}
+                            </span>
+                          </span>
+                          <span className="task-rail-updated">
+                            {t('secretary.updatedAt', { date: formatTaskDate(task.updatedAt, locale) })}
+                          </span>
+                          <span className="visually-hidden">{statusLabel}</span>
                         </span>
-                      </span>
-                      <span className="task-rail-updated">
-                        {t('secretary.updatedAt', { date: formatTaskDate(task.updatedAt, locale) })}
-                      </span>
-                      <span className="visually-hidden">{statusLabel}</span>
-                    </span>
-                  </Card>
-                )
-              })}
+                      </Card>
+                    </PopListItem>
+                  )
+                })}
+              </PopList>
             </div>
           )}
         </div>
@@ -174,7 +182,7 @@ export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
             >
               <span className="task-rail-filter-dot" aria-hidden="true" />
               <span className="task-rail-filter-active-content">
-                <TaskFilterIcon filter={candidate} />
+                <TaskFilterIcon filter={candidate} active={active} />
                 <span>{label}</span>
               </span>
             </Button>
@@ -209,10 +217,10 @@ function TaskStatusIcon({ status }: { status: Task['status'] }) {
   return <ReviewStatusIcon size={16} />
 }
 
-function TaskFilterIcon({ filter }: { filter: TaskRailFilter }) {
+function TaskFilterIcon({ filter, active }: { filter: TaskRailFilter; active: boolean }) {
   if (filter === 'active') return <LoaderCircle className="task-rail-spinner" size={14} aria-hidden="true" />
   if (filter === 'review') return <ReviewStatusIcon size={14} />
-  if (filter === 'completed') return <CircleCheck size={14} aria-hidden="true" />
+  if (filter === 'completed') return <AnimatedStatusIcon name="checkCircle" size={14} active={active} />
   return <CircleX size={14} aria-hidden="true" />
 }
 

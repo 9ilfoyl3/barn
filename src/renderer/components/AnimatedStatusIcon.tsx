@@ -19,6 +19,17 @@ export interface AnimatedStatusIconProps {
 const ANIMATIONS = { check, checkCircle, loading } as const
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
+interface AnimationTiming {
+  fr: number
+  ip: number
+  op: number
+}
+
+export function animatedStatusIconDurationMs(name: Exclude<AnimatedStatusIconName, 'loading'>): number {
+  const timing = ANIMATIONS[name].animationData as AnimationTiming
+  return Math.ceil(((timing.op - timing.ip) / timing.fr) * 1000)
+}
+
 function subscribeToReducedMotion(onChange: () => void): () => void {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined
   const media = window.matchMedia(REDUCED_MOTION_QUERY)
