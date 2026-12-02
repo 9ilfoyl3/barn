@@ -6,6 +6,7 @@ import type {
   RoutineRecurrence,
   VisibleResultCard,
   VisibleResultCardKind,
+  VisibleTaskRef,
 } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
 
@@ -32,6 +33,7 @@ export interface ChatMessage {
   resultCard?: VisibleResultCard
   routerRequestId?: string
   taskId?: string
+  taskRefs?: VisibleTaskRef[]
   routineDelivery?: boolean
   routineTitle?: string
   routinePrompt?: string
@@ -388,6 +390,7 @@ export function chatMessagesFromThread(messages: VisibleMessage[]): ChatMessage[
       ? message.metadata.routerRequestId
       : undefined
     const taskId = typeof message.metadata.taskId === 'string' ? message.metadata.taskId : undefined
+    const taskRefs = parseVisibleTaskRefs(message.metadata.taskRefs)
     const actorRole = visibleActorRole(message.metadata.actorRole)
     const taskResult = message.metadata.taskResult === true
     const routerError = message.metadata.routerError === true
@@ -407,6 +410,7 @@ export function chatMessagesFromThread(messages: VisibleMessage[]): ChatMessage[
       ...(resultCard === undefined ? {} : { resultCard }),
       ...(routerRequestId === undefined ? {} : { routerRequestId }),
       ...(taskId === undefined ? {} : { taskId }),
+      ...(taskRefs.length === 0 ? {} : { taskRefs }),
       ...(taskResult ? { taskResult: true } : {}),
       ...(routineDelivery ? { routineDelivery: true } : {}),
       ...(routineTitle === undefined ? {} : { routineTitle }),
@@ -432,6 +436,21 @@ function attachmentNames(metadata: Record<string, unknown>): string[] {
   return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
 }
 
+function parseVisibleTaskRefs(value: unknown): VisibleTaskRef[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry): VisibleTaskRef[] => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return []
+    const record = entry as Record<string, unknown>
+    if (typeof record.taskId !== 'string' || record.taskId.length === 0) return []
+    if (record.role !== 'created' && record.role !== 'mentioned' && record.role !== 'result') return []
+    return [{
+      taskId: record.taskId,
+      role: record.role,
+      ...(typeof record.title === 'string' && record.title.length > 0 ? { title: record.title } : {}),
+    }]
+  }).slice(0, 20)
+}
+
 export function mergeThreadAndSessionMessages(
   threadMessages: VisibleMessage[],
   sessionMessages: ChatMessage[],
@@ -453,6 +472,7 @@ export function mergeThreadAndSessionMessages(
           ...(threadMessage.actorRole === undefined ? {} : { actorRole: threadMessage.actorRole }),
           ...(threadMessage.routerRequestId === undefined ? {} : { routerRequestId: threadMessage.routerRequestId }),
           ...(threadMessage.taskId === undefined ? {} : { taskId: threadMessage.taskId }),
+          ...(threadMessage.taskRefs === undefined ? {} : { taskRefs: threadMessage.taskRefs }),
           ...(threadMessage.taskResult === true ? { taskResult: true } : {}),
           ...(threadMessage.routineDelivery === true ? { routineDelivery: true } : {}),
           ...(threadMessage.routineTitle === undefined ? {} : { routineTitle: threadMessage.routineTitle }),

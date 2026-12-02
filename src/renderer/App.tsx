@@ -34,6 +34,7 @@ import {
   type SkillSummary,
   type Task,
   type TaskLiveEvent,
+  type TaskProgressSnapshot,
   type VisibleMessage,
 } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
@@ -48,6 +49,10 @@ import { BrowserPanel, type BrowserQuickAction } from './BrowserPanel'
 import { UtilityPanel, type UtilityTab, type UtilityTabType } from './UtilityPanel'
 import { ConversationParts, PendingThinking } from './ConversationParts'
 import { AssistantResult } from './AssistantResult'
+import { ConversationTaskCard } from './ConversationTaskCard'
+import { ConversationTaskDock } from './ConversationTaskDock'
+import { ConversationApprovalDock } from './ConversationApprovalDock'
+import { taskElapsedLabel, taskProgressLabel, useProgressClock } from './task-progress'
 import './composer-workspace.css'
 import './browser-panel.css'
 import { TaskCenter } from './TaskCenter'
@@ -62,6 +67,7 @@ import './secretary.css'
 import './home-redesign.css'
 import './agent-activity.css'
 import './conversation-guide.css'
+import './conversation-tasks.css'
 import { initializeAppLanguage } from './i18n'
 import { buildSkillCommands, commandForSkill } from './skill-commands'
 import { TooltipButton } from './components/TooltipButton'
@@ -181,6 +187,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [view, setView] = useState<'conversation' | 'tasks' | 'task-detail' | 'plugins' | 'settings'>('conversation')
   const [selectedTaskId, setSelectedTaskId] = useState<string>()
   const [tasks, setTasks] = useState<Task[]>([])
+  const [taskProgress, setTaskProgress] = useState<Record<string, TaskProgressSnapshot>>({})
   const [routineNotifications, setRoutineNotifications] = useState<RoutineNotification[]>([])
   const [tasksLoading, setTasksLoading] = useState(true)
   const [taskError, setTaskError] = useState<string>()
@@ -343,6 +350,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       })
       .catch((reason: unknown) => setTaskError(errorMessage(reason, t)))
       .finally(() => setTasksLoading(false))
+    void window.barn.tasks.listProgress()
+      .then((value) => setTaskProgress(Object.fromEntries(value.map((progress) => [progress.taskId, progress]))))
+      .catch(() => undefined)
     const unsubscribeTasks = window.barn.tasks.onEvent(handleTaskEvent)
     void window.barn.routines.list()
       .then(setRoutineNotifications)
@@ -628,7 +638,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   }
 
   function handleTaskEvent(event: TaskLiveEvent): void {
-    if (event.type === 'task.updated') setTasks((current) => upsertTask(current, event.task))
+    if (event.type === 'task.updated') {
+      setTasks((current) => upsertTask(current, event.task))
+      return
+    }
+    setTaskProgress((current) => ({ ...current, [event.progress.taskId]: event.progress }))
   }
 
   function handleLiveEvent(event: SessionLiveEvent): void {
@@ -1032,6 +1046,25 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       || !liveText.has(message.parts.flatMap((part) => part.type === 'text' ? [part.text.trim()] : []).join('\n'))
     ))
     : messages
+  const conversationTaskIds = useMemo(() => {
+    const ids: string[] = []
+    const seen = new Set<string>()
+    for (const message of displayMessages) {
+      for (const taskRef of message.taskRefs ?? []) {
+        if (taskRef.role !== 'created' || seen.has(taskRef.taskId)) continue
+        seen.add(taskRef.taskId)
+        ids.push(taskRef.taskId)
+      }
+    }
+    return ids
+  }, [displayMessages])
+  const conversationTasks = useMemo(
+    () => conversationTaskIds.flatMap((taskId) => {
+      const task = tasks.find((candidate) => candidate.id === taskId)
+      return task === undefined ? [] : [task]
+    }),
+    [conversationTaskIds, tasks],
+  )
   const displayLiveParts = liveParts
   const rightPanelOpen = browserOpen || utilityOpen
 
@@ -1075,6 +1108,10 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     : workingDirectory.split(/[\\/]/).filter(Boolean).at(-1) ?? workingDirectory
   const pendingApprovals = approvals.filter((approval) => approval.status === 'pending')
   const browserApproval = pendingApprovals.find((approval) => approval.title === 'Approve browser action')
+  const conversationApprovals = pendingApprovals.filter((approval) => (
+    approval.title !== 'Approve browser action' || approval.taskId !== undefined
+  ))
+  const taskCenterApprovals = pendingApprovals.filter((approval) => approval.title !== 'Approve browser action')
   const routineMessages = displayMessages
     .filter((message) => message.routineDelivery === true && !acknowledgedRoutineIds.has(message.key))
     .slice(-20)
@@ -1106,7 +1143,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const workTasks = tasks.filter((task) => task.kind !== 'reminder')
   const needsYouCount = workTasks.filter((task) => ['proposed', 'waiting', 'failed'].includes(task.status)).length
   const messageActivity = resolveMessageActivity(routerRequests, tasks, pending)
-  const activityDetail = messageActivity?.kind === 'task'
+  const progressClock = useProgressClock(messageActivity?.kind === 'task')
+  const activeProgress = messageActivity?.kind === 'task' ? taskProgress[messageActivity.task.id] : undefined
+  const activityProgressLabel = taskProgressLabel(t, activeProgress)
+  const activityElapsed = taskElapsedLabel(t, activeProgress, progressClock)
+  const activityBaseDetail = messageActivity?.kind === 'task'
     ? t(
         messageActivity.activeTaskCount > 1
           ? messageActivity.task.status === 'queued'
@@ -1118,6 +1159,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         { title: messageActivity.task.title, count: messageActivity.activeTaskCount },
       )
     : undefined
+  const activityDetail = [activityBaseDetail, activityProgressLabel, activityElapsed]
+    .filter((value): value is string => value !== undefined && value.length > 0)
+    .join(' · ') || undefined
   const hasStreamingAssistantText = displayLiveParts.some((part) => part.type === 'text' && part.text.trim().length > 0)
   const showMessageActivity = messageActivity !== undefined && !hasStreamingAssistantText
   const conversationIdle = displayMessages.length === 0
@@ -1137,12 +1181,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     return task === undefined || !isExecutingTask(task)
   })
   const renderEntries = conversationRenderEntries(completedDisplayMessages)
-  const taskResultTaskIds = new Set(completedDisplayMessages.flatMap((message) => (
-    message.taskResult === true && message.taskId !== undefined ? [message.taskId] : []
-  )))
-  const standaloneApprovals = pendingApprovals.filter((approval) => (
-    approval.taskId !== undefined && !taskResultTaskIds.has(approval.taskId)
-  ))
   const activityState = messageActivity?.kind === 'task' ? 'working' : 'composing'
   const activityLabel = messageActivity?.kind === 'task'
     ? messageActivity.task.status === 'queued'
@@ -1199,6 +1237,24 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           role={message.role}
           keyPrefix={message.key}
         />
+        {message.taskRefs?.some((taskRef) => taskRef.role === 'created') && (
+          <div className="conversation-task-cards">
+            {message.taskRefs
+              .filter((taskRef) => taskRef.role === 'created')
+              .map((taskRef) => {
+                const task = tasks.find((candidate) => candidate.id === taskRef.taskId)
+                return (
+                  <ConversationTaskCard
+                    key={`${message.key}:${taskRef.taskId}`}
+                    refValue={taskRef}
+                    task={task}
+                    progress={taskProgress[taskRef.taskId]}
+                    onOpen={openTask}
+                  />
+                )
+              })}
+          </div>
+        )}
         {message.resultCard !== undefined && (() => {
           const task = message.taskId === undefined
             ? undefined
@@ -1451,7 +1507,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           ) : view === 'tasks' ? (
             <TaskCenter
               tasks={workTasks}
-              approvals={pendingApprovals.filter((approval) => approval.title !== 'Approve browser action')}
+              approvals={taskCenterApprovals}
               loading={tasksLoading}
               error={taskError}
               onOpenTask={openTask}
@@ -1511,9 +1567,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                         const task = message.taskId === undefined
                           ? undefined
                           : tasks.find((candidate) => candidate.id === message.taskId)
-                        const taskApprovals = message.taskId === undefined
-                          ? []
-                          : approvals.filter((approval) => approval.taskId === message.taskId)
                         return (
                           <article className="task-result-notice" data-message-key={message.key} key={message.key}>
                             <span className="task-result-label">
@@ -1530,18 +1583,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                             >
                               <ConversationParts parts={message.parts} role="assistant" keyPrefix={message.key} />
                             </MessageBubble>
-                            {taskApprovals.length > 0 && (
-                              <div className="task-approval-stack">
-                                {taskApprovals.map((approval) => (
-                                  <TaskApprovalCard
-                                    approval={approval}
-                                    busy={busyApprovalId === approval.id}
-                                    key={approval.id}
-                                    onResolve={(decision) => void resolveTaskApproval(approval, decision)}
-                                  />
-                                ))}
-                              </div>
-                            )}
                           </article>
                         )
                       }
@@ -1576,23 +1617,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                             </div>
                           ))}
                         </ReplyGuideGroup>
-                      )
-                    })}
-                    {standaloneApprovals.map((approval) => {
-                      const task = approval.taskId === undefined
-                        ? undefined
-                        : tasks.find((candidate) => candidate.id === approval.taskId)
-                      return (
-                        <article className="task-result-notice" data-approval-id={approval.id} key={`approval:${approval.id}`}>
-                          <span className="task-result-label">
-                            {t('approvals.taskLabel', { title: task?.title ?? t('tasks.title') })}
-                          </span>
-                          <TaskApprovalCard
-                            approval={approval}
-                            busy={busyApprovalId === approval.id}
-                            onResolve={(decision) => void resolveTaskApproval(approval, decision)}
-                          />
-                        </article>
                       )
                     })}
                     {(showMessageActivity || displayLiveParts.length > 0) && (
@@ -1645,6 +1669,16 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
               />
 
               <div ref={composerDockRef} className="composer-dock" data-tour="composer">
+                <ConversationTaskDock
+                  tasks={conversationTasks}
+                  progressByTask={taskProgress}
+                  onOpenTask={openTask}
+                />
+                <ConversationApprovalDock
+                  approvals={conversationApprovals}
+                  busyApprovalId={busyApprovalId}
+                  onResolve={(approval, decision) => void resolveTaskApproval(approval, decision)}
+                />
                 <div className={workingDirectory === undefined ? 'composer-project composer-project-empty' : 'composer-project'}>
                   {workingDirectory === undefined ? (
                     <span className="composer-project-icon">
@@ -1723,7 +1757,12 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
 
           {view === 'conversation' && !rightPanelOpen && (
             <>
-              <TaskRail tasks={workTasks} onOpenTask={openTask} onOpenTasks={() => setView('tasks')} />
+              <TaskRail
+                tasks={workTasks}
+                progressByTask={taskProgress}
+                onOpenTask={openTask}
+                onOpenTasks={() => setView('tasks')}
+              />
               <div
                 className="home-pane-divider home-pane-divider-routines"
                 role="separator"

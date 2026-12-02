@@ -102,14 +102,8 @@
   padding: 10px 13px;
 }
 
-.task-approval-stack,
 .task-approval-card {
   width: 100%;
-}
-
-.task-approval-stack {
-  display: grid;
-  gap: 8px;
 }
 
 .task-approval-details {
@@ -118,4 +112,31 @@
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
+}
+
+.task-approval-card .approval-card-approve {
+  color: light-dark(#ffffff, #181817);
+}
+
+.conversation-approval-dock {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.conversation-approval-stack {
+  position: relative;
+  width: 100%;
+}
+
+.conversation-approval-card-motion {
+  position: absolute;
+  right: 2px;
+  left: 2px;
+  overflow: hidden;
+  border-radius: 16px;
+  transform-origin: 50% 0;
+}
+
+.conversation-approval-card-motion[data-front="false"] {
+  pointer-events: none;
 }

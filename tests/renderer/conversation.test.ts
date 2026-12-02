@@ -136,6 +136,30 @@ describe('conversation timeline', () => {
     })
   })
 
+  it('parses structured Task references from an announcement message', () => {
+    const messages = chatMessagesFromThread([{
+      id: 'task-announcement',
+      threadId: 'thread',
+      seq: 1,
+      role: 'assistant',
+      content: 'Two tasks are running in parallel.',
+      metadata: {
+        taskRefs: [
+          { taskId: 'task-1', title: 'Pricing', role: 'created' },
+          { taskId: 'task-2', title: 'Support', role: 'created' },
+          { taskId: 'invalid', role: 'unknown' },
+        ],
+      },
+      sourceRefs: ['task:task-1', 'task:task-2'],
+      createdAt: '2026-11-20T00:00:00.000Z',
+    }])
+
+    expect(messages[0]?.taskRefs).toEqual([
+      { taskId: 'task-1', title: 'Pricing', role: 'created' },
+      { taskId: 'task-2', title: 'Support', role: 'created' },
+    ])
+  })
+
   it('keeps Router and Worker turns distinct in a task session', () => {
     const events: SessionTimelineEvent[] = [
       timelineEvent('event-router', 1, {

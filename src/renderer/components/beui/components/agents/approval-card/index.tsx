@@ -303,7 +303,7 @@ export function ApprovalCard({
       data-state={status}
       aria-busy={busy}
       className={cn(
-        "w-full overflow-hidden rounded-2xl bg-muted p-4 text-sm",
+        "w-full overflow-hidden rounded-2xl border border-border bg-card p-4 text-sm text-card-foreground",
         className,
       )}
     >
@@ -457,7 +457,7 @@ export function ApprovalCard({
                   size="sm"
                   disabled={busy}
                   onClick={onApprove}
-                  className="rounded-full"
+                  className="approval-card-approve rounded-full"
                 >
                   {approveLabel ?? t("approve")}
                 </Button>
