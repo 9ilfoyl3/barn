@@ -42,6 +42,8 @@ interface TaskRow {
   recurrence: string | null
   timezone: string | null
   session_id: string | null
+  affinity_key: string | null
+  continued_from_task_id: string | null
   approval_id: string | null
   prompt_ciphertext: Uint8Array | null
   prompt_nonce: Uint8Array | null
@@ -69,6 +71,8 @@ interface TaskRow {
 
 /** Durable work items are independent of the Session that happens to execute one run. */
 export class TaskStore {
+  private lastCreatedAtMs = 0
+
   constructor(
     private readonly database: DatabaseSync,
     private readonly cipher: AesGcmEventCipher,
@@ -87,6 +91,8 @@ export class TaskStore {
         recurrence TEXT,
         timezone TEXT,
         session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        affinity_key TEXT,
+        continued_from_task_id TEXT,
         router_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
         approval_id TEXT,
         prompt_ciphertext BLOB,
@@ -119,6 +125,11 @@ export class TaskStore {
         ON tasks(session_id);
     `)
     this.ensureOptionalColumns()
+    const latest = this.database.prepare('SELECT MAX(created_at) AS created_at FROM tasks').get() as { created_at: string | null } | undefined
+    const latestMs = latest?.created_at === null || latest?.created_at === undefined
+      ? 0
+      : Date.parse(latest.created_at)
+    this.lastCreatedAtMs = Number.isFinite(latestMs) ? latestMs : 0
   }
 
   create(input: CreateTaskInput, taskId: string = randomUUID()): Task {
@@ -130,8 +141,9 @@ export class TaskStore {
       throw new Error(`A task can only be created as proposed or queued, not ${status}`)
     }
     if (input.sessionId !== undefined) this.requireSession(input.sessionId)
+    if (input.continuedFromTaskId !== undefined) this.get(input.continuedFromTaskId)
 
-    const now = new Date().toISOString()
+    const now = this.nextCreatedAt()
     const task: Task = {
       id: taskId,
       title,
@@ -143,6 +155,8 @@ export class TaskStore {
       updatedAt: now,
     }
     if (input.sessionId !== undefined) task.sessionId = input.sessionId
+    if (input.affinityKey !== undefined) task.affinityKey = normalizeAffinityKey(input.affinityKey)
+    if (input.continuedFromTaskId !== undefined) task.continuedFromTaskId = input.continuedFromTaskId
     if (input.contract !== undefined) task.contract = normalizeContract(input.contract)
     if (input.scheduledFor !== undefined) task.scheduledFor = normalizeScheduledFor(input.scheduledFor)
     if (input.recurrence !== undefined) task.recurrence = input.recurrence
@@ -165,14 +179,15 @@ export class TaskStore {
       : this.cipher.encrypt(task.contract, contractAssociatedData(task.id))
     this.database.prepare(`
       INSERT INTO tasks (
-        id, title, status, origin, kind, presentation, scheduled_for, recurrence, timezone, session_id, approval_id,
+        id, title, status, origin, kind, presentation, scheduled_for, recurrence, timezone, session_id,
+        affinity_key, continued_from_task_id, approval_id,
         prompt_ciphertext, prompt_nonce, prompt_tag,
         visible_prompt_ciphertext, visible_prompt_nonce, visible_prompt_tag,
         working_directory, attachments_ciphertext, attachments_nonce, attachments_tag,
         contract_ciphertext, contract_nonce, contract_tag,
         result_ciphertext, result_nonce, result_tag,
         waiting_reason, detail, created_at, updated_at, started_at, finished_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL)
     `).run(
       task.id,
       task.title,
@@ -184,6 +199,8 @@ export class TaskStore {
       task.recurrence ?? null,
       task.timezone ?? null,
       task.sessionId ?? null,
+      task.affinityKey ?? null,
+      task.continuedFromTaskId ?? null,
       encryptedPrompt?.ciphertext ?? null,
       encryptedPrompt?.nonce ?? null,
       encryptedPrompt?.tag ?? null,
@@ -488,7 +505,7 @@ export class TaskStore {
     const now = new Date().toISOString()
     const result = this.database.prepare(`
       UPDATE tasks
-      SET status = 'queued', session_id = NULL, waiting_reason = NULL, detail = 'Recovered after restart', updated_at = ?, finished_at = NULL,
+      SET status = 'queued', waiting_reason = NULL, detail = 'Recovered after restart', updated_at = ?, finished_at = NULL,
           result_ciphertext = NULL, result_nonce = NULL, result_tag = NULL
       WHERE status = 'running'
     `).run(now)
@@ -510,6 +527,8 @@ export class TaskStore {
     if (row.recurrence !== null) task.recurrence = requireRecurrence(row.recurrence)
     if (row.timezone !== null) task.timezone = row.timezone
     if (row.session_id !== null) task.sessionId = row.session_id
+    if (row.affinity_key !== null) task.affinityKey = row.affinity_key
+    if (row.continued_from_task_id !== null) task.continuedFromTaskId = row.continued_from_task_id
     if (row.approval_id !== null) task.approvalId = row.approval_id
     if (row.working_directory !== null) task.workingDirectory = row.working_directory
     if (row.waiting_reason !== null) task.waitingReason = requireWaitingReason(row.waiting_reason)
@@ -570,11 +589,19 @@ export class TaskStore {
   }
 
   /** Add columns introduced after the initial Task schema. */
+  private nextCreatedAt(): string {
+    const wallClock = Date.now()
+    this.lastCreatedAtMs = Math.max(wallClock, this.lastCreatedAtMs + 1)
+    return new Date(this.lastCreatedAtMs).toISOString()
+  }
+
   private ensureOptionalColumns(): void {
     const columns = new Set((this.database.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>)
       .map((column) => column.name))
     const additions = [
       ['router_session_id', 'TEXT'],
+      ['affinity_key', 'TEXT'],
+      ['continued_from_task_id', 'TEXT'],
       ['approval_id', 'TEXT'],
       ['prompt_ciphertext', 'BLOB'],
       ['prompt_nonce', 'BLOB'],
@@ -635,6 +662,12 @@ function normalizeTimezone(value: string): string {
     throw new Error(`Unknown routine timezone: ${timezone}`)
   }
   return timezone
+}
+
+function normalizeAffinityKey(value: string): string {
+  const key = value.trim()
+  if (key.length === 0 || key.length > 500) throw new Error('Task affinity key is invalid')
+  return key
 }
 
 function requireTitle(value: string): string {

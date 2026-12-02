@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type {
   AttachmentDescriptor,
   ApprovalRequest,
+  CreateTaskInput,
   RouterLiveEvent,
   RouterRequest,
   RouterSnapshot,
   RouterSubmitInput,
   RouterSubmitResult,
+  Task,
   VisibleMessage,
+  VisibleTaskRef,
 } from '../../shared/models'
 import type { SessionStore } from '../session/session-store'
 import type { TaskService } from '../tasks/task-service'
@@ -21,7 +24,10 @@ const ROUTER_CONTEXT_MESSAGE_LIMIT = 40
 const ROUTER_LEASE_OWNER = 'desktop-router'
 
 type RouterThreads = Pick<ThreadService, 'appendMessage' | 'appendMessageInTransaction' | 'notifyMessage' | 'listMessages'>
-type RouterTasks = Pick<TaskService, 'create' | 'get' | 'list' | 'reroute' | 'updateRoutine' | 'updateStatus'>
+type RouterTasks = Pick<
+  TaskService,
+  'create' | 'createInTransaction' | 'publish' | 'get' | 'list' | 'reroute' | 'updateRoutine' | 'updateStatus'
+>
 type RouterSessions = Pick<SessionStore, 'transaction'>
 
 export interface RouterServiceOptions {
@@ -123,6 +129,16 @@ export class RouterService {
     return this.store.snapshot()
   }
 
+  /** Resolve a Task to the Router request that announced it, including planned Tasks beyond the primary id. */
+  requestIdForTask(taskId: string): string | undefined {
+    const direct = this.store.list().findLast((request) => request.taskId === taskId)
+    if (direct !== undefined) return direct.id
+    const announcement = this.threads.listMessages({ limit: 1_000 }).findLast((message) => (
+      taskRefsFromMetadata(message.metadata).some((taskRef) => taskRef.taskId === taskId)
+    ))
+    return stringMetadata(announcement?.metadata.routerRequestId)
+  }
+
   async cancel(requestId: string): Promise<RouterRequest> {
     const request = this.store.get(requestId)
     if (request.status === 'cancelled' || request.status === 'completed' || request.status === 'failed') return request
@@ -214,6 +230,10 @@ export class RouterService {
         })),
         recentMessages: this.recentMessages(userMessage),
         activeTasks: this.tasks.list().filter((task) => task.status !== 'completed' && task.status !== 'cancelled'),
+        recentTasks: this.tasks.list()
+          .filter((task) => task.kind !== 'reminder')
+          .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+          .slice(0, 12),
         pendingApprovals,
         connectors,
         ...(workingDirectory === undefined ? {} : { workingDirectory }),
@@ -285,23 +305,36 @@ export class RouterService {
     }
 
     if (decision.action === 'create_task') {
-      const task = this.tasks.create({
-        title: decision.title,
-        origin: 'user',
-        status: 'queued',
-        kind: 'work',
-        contract: decision.taskContract,
-        prompt: taskPrompt(decision.taskContract),
-        visiblePrompt: text,
-        ...(workingDirectory === undefined ? {} : { workingDirectory }),
-        ...(attachments.length === 0 ? {} : { attachments }),
-      })
-      this.finish(request.id, {
-        kind: 'create_task',
-        confidence: decision.confidence,
-        rationaleCodes: decision.rationaleCodes,
-        taskId: task.id,
-      })
+      const committed = this.commitTaskPlan(
+        request,
+        [{
+          title: decision.title,
+          taskContract: decision.taskContract,
+          ...(decision.contextTaskId === undefined ? {} : { contextTaskId: decision.contextTaskId }),
+        }],
+        decision.acknowledgement ?? taskAcknowledgement(locale, 1),
+        text,
+        workingDirectory,
+        attachments,
+        decision.confidence,
+        decision.rationaleCodes,
+      )
+      this.publishTaskPlan(committed)
+      return
+    }
+
+    if (decision.action === 'create_tasks') {
+      const committed = this.commitTaskPlan(
+        request,
+        decision.tasks,
+        decision.acknowledgement,
+        text,
+        workingDirectory,
+        attachments,
+        decision.confidence,
+        decision.rationaleCodes,
+      )
+      this.publishTaskPlan(committed)
       return
     }
 
@@ -416,6 +449,78 @@ export class RouterService {
       .filter((message) => message.seq < userMessage.seq && (message.role === 'user' || message.role === 'assistant'))
   }
 
+  private commitTaskPlan(
+    request: RouterRequest,
+    drafts: Array<{
+      title: string
+      taskContract: NonNullable<Extract<RouterDecision, { action: 'create_task' }>['taskContract']>
+      contextTaskId?: string
+    }>,
+    acknowledgement: string,
+    visiblePrompt: string,
+    workingDirectory: string | undefined,
+    attachments: AttachmentDescriptor[],
+    confidence: number,
+    rationaleCodes: string[],
+  ): { tasks: Task[]; reply: VisibleMessage; request: RouterRequest } {
+    return this.sessions.transaction(() => {
+      const tasks = drafts.map((draft) => {
+        const contextTask = draft.contextTaskId === undefined ? undefined : this.tasks.get(draft.contextTaskId)
+        return this.tasks.createInTransaction({
+          title: draft.title,
+          origin: 'user',
+          status: 'queued',
+          kind: 'work',
+          contract: draft.taskContract,
+          prompt: taskPrompt(draft.taskContract),
+          visiblePrompt,
+          ...(workingDirectory === undefined ? {} : { workingDirectory }),
+          ...(attachments.length === 0 ? {} : { attachments }),
+          ...(contextTask === undefined ? {} : {
+            affinityKey: contextTask.affinityKey ?? contextTask.id,
+            continuedFromTaskId: contextTask.id,
+          }),
+        } satisfies CreateTaskInput)
+      })
+      const [primary] = tasks
+      if (primary === undefined) throw new Error('A Task plan needs at least one Task')
+      const taskRefs: VisibleTaskRef[] = tasks.map((task) => ({
+        taskId: task.id,
+        title: task.title,
+        role: 'created',
+      }))
+      const reply = this.threads.appendMessageInTransaction({
+        clientMessageId: `router-task-announcement:${request.id}`,
+        role: 'assistant',
+        content: acknowledgement,
+        metadata: {
+          routerRequestId: request.id,
+          taskId: primary.id,
+          taskRefs,
+          taskAnnouncement: true,
+        },
+        sourceRefs: [
+          `router:${request.id}`,
+          ...tasks.map((task) => `task:${task.id}`),
+        ],
+      })
+      const completed = this.store.completeInTransaction(request.id, {
+        kind: tasks.length > 1 ? 'create_tasks' : 'create_task',
+        confidence,
+        rationaleCodes,
+        taskId: primary.id,
+        replyMessageId: reply.id,
+      }, this.now())
+      return { tasks, reply, request: completed }
+    })
+  }
+
+  private publishTaskPlan(committed: { tasks: Task[]; reply: VisibleMessage; request: RouterRequest }): void {
+    for (const task of committed.tasks) this.tasks.publish(task)
+    this.threads.notifyMessage(committed.reply)
+    this.emit({ type: 'router.request-updated', request: committed.request })
+  }
+
   private finish(requestId: string, decision: Parameters<RouterStore['complete']>[1]): void {
     const completed = this.store.complete(requestId, decision, this.now())
     this.emit({ type: 'router.request-updated', request: completed })
@@ -435,6 +540,17 @@ function routerFailureText(detail: string, locale: 'en' | 'zh-CN'): string {
   return locale === 'zh-CN'
     ? '这次请求没有完成：Barn 暂时无法处理当前消息。请检查模型连接后重试。'
     : 'This request did not complete because Barn could not process the message. Check the model connection and try again.'
+}
+
+function taskAcknowledgement(locale: 'en' | 'zh-CN', count: number): string {
+  if (locale === 'zh-CN') {
+    return count > 1
+      ? `已经安排好了，${count} 个任务会并行处理；完成后我统一整理给你。`
+      : '已经安排好了，完成后我直接把结果发给你。'
+  }
+  return count > 1
+    ? `I’ve set up ${count} tasks to run in parallel. I’ll bring the results together when they finish.`
+    : 'I’ve set this up. I’ll send the result here when it’s ready.'
 }
 
 function taskPrompt(contract: NonNullable<Extract<RouterDecision, { action: 'create_task' }>['taskContract']>): string {
@@ -522,6 +638,22 @@ function visibleText(content: unknown): string {
     const record = part as Record<string, unknown>
     return record.type === 'text' && typeof record.text === 'string' ? [record.text] : []
   }).join('\n')
+}
+
+function taskRefsFromMetadata(metadata: Record<string, unknown>): VisibleTaskRef[] {
+  const refs = metadata.taskRefs
+  if (!Array.isArray(refs)) return []
+  return refs.flatMap((entry): VisibleTaskRef[] => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return []
+    const record = entry as Record<string, unknown>
+    if (typeof record.taskId !== 'string') return []
+    if (record.role !== 'created' && record.role !== 'mentioned' && record.role !== 'result') return []
+    return [{
+      taskId: record.taskId,
+      role: record.role,
+      ...(typeof record.title === 'string' ? { title: record.title } : {}),
+    }]
+  })
 }
 
 function stringMetadata(value: unknown): string | undefined {

@@ -13,6 +13,7 @@ const DECISION_KINDS: readonly RouterDecisionKind[] = [
   'reply',
   'clarify',
   'create_task',
+  'create_tasks',
   'update_task',
   'cancel_task',
   'answer_task',
@@ -237,46 +238,52 @@ export class RouterStore {
   }
 
   complete(requestId: string, decision: RouterDecisionInput, now = new Date()): RouterRequest {
-    const request = this.get(requestId)
-    const timestamp = now.toISOString()
     this.database.exec('BEGIN IMMEDIATE')
     try {
-      this.database.prepare(`
-        INSERT INTO router_decisions (
-          id, request_id, attempt, kind, confidence, rationale_codes_json,
-          task_id, reply_message_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        randomUUID(),
-        request.id,
-        request.attemptCount,
-        decision.kind,
-        normalizeConfidence(decision.confidence),
-        JSON.stringify([...new Set(decision.rationaleCodes.map((code) => code.trim()).filter(Boolean))]),
-        decision.taskId ?? null,
-        decision.replyMessageId ?? null,
-        timestamp,
-      )
-      this.database.prepare(`
-        UPDATE router_requests
-        SET status = 'completed', decision_kind = ?, task_id = ?, reply_message_id = ?,
-            lease_owner = NULL, lease_expires_at = NULL, error = NULL,
-            updated_at = ?, finished_at = ?
-        WHERE id = ?
-      `).run(
-        decision.kind,
-        decision.taskId ?? null,
-        decision.replyMessageId ?? null,
-        timestamp,
-        timestamp,
-        request.id,
-      )
+      const completed = this.completeInTransaction(requestId, decision, now)
       this.database.exec('COMMIT')
-      return this.get(request.id)
+      return completed
     } catch (error) {
       this.database.exec('ROLLBACK')
       throw error
     }
+  }
+
+  /** Complete inside a transaction already owned by RouterService. */
+  completeInTransaction(requestId: string, decision: RouterDecisionInput, now = new Date()): RouterRequest {
+    const request = this.get(requestId)
+    const timestamp = now.toISOString()
+    this.database.prepare(`
+      INSERT INTO router_decisions (
+        id, request_id, attempt, kind, confidence, rationale_codes_json,
+        task_id, reply_message_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      randomUUID(),
+      request.id,
+      request.attemptCount,
+      decision.kind,
+      normalizeConfidence(decision.confidence),
+      JSON.stringify([...new Set(decision.rationaleCodes.map((code) => code.trim()).filter(Boolean))]),
+      decision.taskId ?? null,
+      decision.replyMessageId ?? null,
+      timestamp,
+    )
+    this.database.prepare(`
+      UPDATE router_requests
+      SET status = 'completed', decision_kind = ?, task_id = ?, reply_message_id = ?,
+          lease_owner = NULL, lease_expires_at = NULL, error = NULL,
+          updated_at = ?, finished_at = ?
+      WHERE id = ?
+    `).run(
+      decision.kind,
+      decision.taskId ?? null,
+      decision.replyMessageId ?? null,
+      timestamp,
+      timestamp,
+      request.id,
+    )
+    return this.get(request.id)
   }
 
   fail(requestId: string, error: string, now = new Date(), replyMessageId?: string): RouterRequest {

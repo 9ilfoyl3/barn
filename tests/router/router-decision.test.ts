@@ -302,6 +302,31 @@ describe('ModelRouterDecisionEngine', () => {
     )
   })
 
+  it('parses a bounded task.plan decision', async () => {
+    const response = JSON.stringify({
+      tool: 'task.plan',
+      arguments: {
+        acknowledgement: 'I will run both workstreams in parallel.',
+        tasks: [
+          { title: 'Pricing', objective: 'Compare pricing.', constraints: [] },
+          { title: 'Support', objective: 'Compare support.', risk: 'none' },
+        ],
+      },
+      confidence: 0.93,
+      rationaleCodes: ['parallel_workstreams'],
+    })
+    const engine = new ModelRouterDecisionEngine(fakeModel(response))
+
+    await expect(engine.decide(input())).resolves.toMatchObject({
+      action: 'create_tasks',
+      acknowledgement: 'I will run both workstreams in parallel.',
+      tasks: [
+        { title: 'Pricing', taskContract: { objective: 'Compare pricing.' } },
+        { title: 'Support', taskContract: { objective: 'Compare support.' } },
+      ],
+    })
+  })
+
   it('passes the UI locale into the Router channel and language layer', async () => {
     const model = fakeModel(JSON.stringify({
       tool: 'reply',

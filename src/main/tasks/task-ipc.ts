@@ -10,6 +10,8 @@ const createTaskSchema = z.object({
   presentation: z.enum(['task', 'routine']).optional(),
   status: z.enum(['proposed', 'queued']).optional(),
   sessionId: z.string().uuid().optional(),
+  affinityKey: z.string().trim().min(1).max(500).optional(),
+  continuedFromTaskId: z.string().uuid().optional(),
   prompt: z.string().trim().min(1).max(2_000_000).optional(),
   visiblePrompt: z.string().trim().min(1).max(2_000_000).optional(),
   kind: z.enum(['work', 'reminder']).optional(),
@@ -61,6 +63,12 @@ export function registerTaskIpc(
     return tasks.list().filter((task) => task.presentation !== 'routine')
   })
 
+  ipcMain.handle('tasks:list-progress', (event) => {
+    requireTrusted(event, isTrustedSender)
+    const routineIds = new Set(tasks.list().filter((task) => task.presentation === 'routine').map((task) => task.id))
+    return tasks.listProgress().filter((progress) => !routineIds.has(progress.taskId))
+  })
+
   ipcMain.handle('tasks:get', (event, taskId: unknown) => {
     requireTrusted(event, isTrustedSender)
     return tasks.get(taskIdSchema.parse(taskId))
@@ -75,6 +83,8 @@ export function registerTaskIpc(
       ...(parsed.presentation === undefined ? {} : { presentation: parsed.presentation }),
       ...(parsed.status === undefined ? {} : { status: parsed.status }),
       ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
+      ...(parsed.affinityKey === undefined ? {} : { affinityKey: parsed.affinityKey }),
+      ...(parsed.continuedFromTaskId === undefined ? {} : { continuedFromTaskId: parsed.continuedFromTaskId }),
       ...(parsed.prompt === undefined ? {} : { prompt: parsed.prompt }),
       ...(parsed.visiblePrompt === undefined ? {} : { visiblePrompt: parsed.visiblePrompt }),
       ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
@@ -115,7 +125,7 @@ export function registerTaskIpc(
   })
 
   tasks.onEvent((liveEvent) => {
-    if (liveEvent.task.presentation === 'routine') return
+    if (liveEvent.type === 'task.updated' && liveEvent.task.presentation === 'routine') return
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('tasks:event', liveEvent)
     }

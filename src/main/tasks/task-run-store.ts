@@ -9,6 +9,7 @@ export interface TaskRun {
   id: string
   taskId: string
   sessionId: string
+  runtimeId?: string
   attempt: number
   status: TaskRunStatus
   heartbeatAt: string
@@ -29,6 +30,7 @@ interface TaskRunRow {
   id: string
   task_id: string
   session_id: string
+  runtime_id: string | null
   attempt: number
   status: string
   heartbeat_at: string
@@ -63,6 +65,7 @@ export class TaskRunStore {
         id TEXT PRIMARY KEY,
         task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
         session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        runtime_id TEXT,
         attempt INTEGER NOT NULL,
         status TEXT NOT NULL,
         heartbeat_at TEXT NOT NULL,
@@ -89,11 +92,17 @@ export class TaskRunStore {
       CREATE INDEX IF NOT EXISTS task_runs_session
         ON task_runs(session_id, updated_at DESC);
     `)
+    const columns = new Set((this.database.prepare('PRAGMA table_info(task_runs)').all() as Array<{ name: string }>)
+      .map((column) => column.name))
+    if (!columns.has('runtime_id')) {
+      this.database.exec('ALTER TABLE task_runs ADD COLUMN runtime_id TEXT')
+    }
   }
 
   start(input: {
     taskId: string
     sessionId: string
+    runtimeId?: string
     leaseOwner: string
     leaseMs: number
     now?: Date
@@ -105,16 +114,17 @@ export class TaskRunStore {
     `).get(input.taskId) as { attempt: number }).attempt + 1
     this.database.prepare(`
       INSERT INTO task_runs (
-        id, task_id, session_id, attempt, status,
+        id, task_id, session_id, runtime_id, attempt, status,
         heartbeat_at, last_progress_at, lease_owner, lease_expires_at,
         guard_state, guard_attempts, guard_updated_at,
         last_error_ciphertext, last_error_nonce, last_error_tag,
         started_at, ended_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, 'watching', 0, NULL, NULL, NULL, NULL, ?, NULL, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, 'watching', 0, NULL, NULL, NULL, NULL, ?, NULL, ?, ?)
     `).run(
       runId,
       input.taskId,
       input.sessionId,
+      input.runtimeId ?? null,
       attempt,
       at,
       at,
@@ -234,6 +244,7 @@ export class TaskRunStore {
       id: row.id,
       taskId: row.task_id,
       sessionId: row.session_id,
+      ...(row.runtime_id === null ? {} : { runtimeId: row.runtime_id }),
       attempt: row.attempt,
       status: requireStatus(row.status),
       heartbeatAt: row.heartbeat_at,

@@ -80,6 +80,33 @@ describe('TaskStore', () => {
     reopened.close()
   })
 
+  it('persists Session affinity and the Task whose context it continues', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'barn-task-store-'))
+    const key = randomBytes(32)
+    const store = await openStore(directory, key)
+    const parent = store.tasks.create({
+      title: 'Parent task',
+      origin: 'user',
+      prompt: 'Build context.',
+      affinityKey: 'lane:research',
+    })
+    const child = store.tasks.create({
+      title: 'Child task',
+      origin: 'user',
+      prompt: 'Continue the context.',
+      affinityKey: 'lane:research',
+      continuedFromTaskId: parent.id,
+    })
+    store.close()
+
+    const reopened = await openStore(directory, key)
+    expect(reopened.tasks.get(child.id)).toMatchObject({
+      affinityKey: 'lane:research',
+      continuedFromTaskId: parent.id,
+    })
+    reopened.close()
+  })
+
   it('encrypts task instructions at rest and fails closed with another key', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'barn-task-store-'))
     const path = join(directory, 'sessions.db')
@@ -307,7 +334,7 @@ describe('TaskStore', () => {
       status: 'queued',
       detail: 'Recovered after restart',
     })
-    expect(recovered.sessionId).toBeUndefined()
+    expect(recovered.sessionId).toBe(session.id)
     expect(store.tasks.get(untouched.id).status).toBe('waiting')
     store.close()
   })

@@ -2,6 +2,7 @@ import type {
   CreateTaskInput,
   Task,
   TaskLiveEvent,
+  TaskProgressSnapshot,
   TaskResultEnvelope,
   TaskStatusUpdate,
   UpdateRoutineInput,
@@ -11,6 +12,7 @@ import { TaskStore } from './task-store'
 /** Application-facing Task commands with change events for the Desktop UI and future background runtime. */
 export class TaskService {
   private readonly listeners = new Set<(event: TaskLiveEvent) => void>()
+  private readonly progressByTask = new Map<string, TaskProgressSnapshot>()
 
   constructor(private readonly store: TaskStore) {}
 
@@ -23,9 +25,32 @@ export class TaskService {
   }
 
   create(input: CreateTaskInput): Task {
-    const task = this.store.create(input)
-    this.emit(task)
+    const task = this.createInTransaction(input)
+    this.publish(task)
     return task
+  }
+
+  /** Create without notifying listeners so a higher-level transaction can publish after commit. */
+  createInTransaction(input: CreateTaskInput): Task {
+    return this.store.create(input)
+  }
+
+  publish(task: Task): void {
+    this.emit(task)
+  }
+
+  listProgress(): TaskProgressSnapshot[] {
+    return [...this.progressByTask.values()]
+  }
+
+  progress(taskId: string): TaskProgressSnapshot | undefined {
+    return this.progressByTask.get(taskId)
+  }
+
+  reportProgress(progress: TaskProgressSnapshot): TaskProgressSnapshot {
+    this.progressByTask.set(progress.taskId, progress)
+    this.emitEvent({ type: 'task.progress', progress })
+    return progress
   }
 
   updateStatus(taskId: string, update: TaskStatusUpdate): Task {
@@ -88,7 +113,10 @@ export class TaskService {
   }
 
   private emit(task: Task): void {
-    const event: TaskLiveEvent = { type: 'task.updated', task }
+    this.emitEvent({ type: 'task.updated', task })
+  }
+
+  private emitEvent(event: TaskLiveEvent): void {
     for (const listener of this.listeners) listener(event)
   }
 }

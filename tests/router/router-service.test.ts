@@ -93,7 +93,7 @@ describe('RouterService', () => {
     h.sessions.close()
   })
 
-  it('creates a durable task from a validated task.create decision', async () => {
+  it('creates a durable task and announces it in the principal thread', async () => {
     const h = await harness({ decide: async () => taskDecision() })
     h.router.start()
     await h.router.submit({ text: 'Research the vendor options' })
@@ -102,8 +102,68 @@ describe('RouterService', () => {
     expect(request).toMatchObject({ decisionKind: 'create_task', taskId: expect.any(String) })
     const task = h.tasks.get(request.taskId!)
     expect(task).toMatchObject({ status: 'queued', kind: 'work' })
-    expect(h.threads.listMessages()).toHaveLength(1)
-    expect(request.replyMessageId).toBeUndefined()
+    const messages = h.threads.listMessages()
+    expect(messages).toHaveLength(2)
+    expect(messages[1]).toMatchObject({
+      role: 'assistant',
+      content: expect.stringContaining('I’ve set this up'),
+      metadata: expect.objectContaining({
+        taskId: task.id,
+        taskAnnouncement: true,
+        taskRefs: [expect.objectContaining({ taskId: task.id, title: task.title, role: 'created' })],
+      }),
+    })
+    expect(request.replyMessageId).toBe(messages[1]?.id)
+    h.router.stop()
+    h.sessions.close()
+  })
+
+  it('creates independent tasks in one plan and announces all references', async () => {
+    const h = await harness({ decide: async () => taskPlanDecision() })
+    h.router.start()
+    await h.router.submit({ text: 'Research three vendors in parallel', locale: 'zh-CN' })
+    await vi.waitFor(() => expect(h.router.getSnapshot().requests[0]?.status).toBe('completed'))
+    const request = h.router.getSnapshot().requests[0]!
+    expect(request.decisionKind).toBe('create_tasks')
+    expect(h.tasks.list()).toHaveLength(2)
+    const secondary = h.tasks.list().find((task) => task.id !== request.taskId)!
+    expect(h.router.requestIdForTask(secondary.id)).toBe(request.id)
+    const announcement = h.threads.listMessages().at(-1)
+    expect(announcement).toMatchObject({
+      role: 'assistant',
+      content: '两个方向一起查，完成后我统一整理给你。',
+      metadata: expect.objectContaining({
+        taskRefs: expect.arrayContaining([
+          expect.objectContaining({ role: 'created', title: 'Vendor pricing' }),
+          expect.objectContaining({ role: 'created', title: 'Vendor support' }),
+        ]),
+      }),
+    })
+    h.router.stop()
+    h.sessions.close()
+  })
+
+  it('carries contextTaskId into a durable Session affinity lane', async () => {
+    let parentTaskId = ''
+    const h = await harness({
+      decide: async () => taskDecision(parentTaskId),
+    })
+    const parentTask = h.tasks.create({
+      title: 'Parent task',
+      origin: 'user',
+      prompt: 'Build shared context.',
+      affinityKey: 'lane:research',
+    })
+    parentTaskId = parentTask.id
+    h.router.start()
+    await h.router.submit({ text: 'Continue the research in a new task' })
+    await vi.waitFor(() => expect(h.router.getSnapshot().requests[0]?.status).toBe('completed'))
+    const request = h.router.getSnapshot().requests[0]!
+    const child = h.tasks.get(request.taskId!)
+    expect(child).toMatchObject({
+      affinityKey: 'lane:research',
+      continuedFromTaskId: parentTask.id,
+    })
     h.router.stop()
     h.sessions.close()
   })
@@ -325,13 +385,14 @@ function replyDecision(text = 'Direct Router reply'): RouterDecision {
   }
 }
 
-function taskDecision(): RouterDecision {
+function taskDecision(contextTaskId?: string): RouterDecision {
   return {
     action: 'create_task',
     title: 'Research the vendor options',
     confidence: 0.95,
     rationaleCodes: ['router_task'],
     memoryRefs: [],
+    ...(contextTaskId === undefined ? {} : { contextTaskId }),
     taskContract: {
       objective: 'Research the vendor options',
       deliverable: 'A comparison',
@@ -344,6 +405,21 @@ function taskDecision(): RouterDecision {
       executionLane: 'background',
       expectedArtifacts: [],
     },
+  }
+}
+
+function taskPlanDecision(): RouterDecision {
+  const base = (taskDecision() as Extract<RouterDecision, { action: 'create_task' }>).taskContract
+  return {
+    action: 'create_tasks',
+    acknowledgement: '两个方向一起查，完成后我统一整理给你。',
+    confidence: 0.95,
+    rationaleCodes: ['parallel_workstreams'],
+    memoryRefs: [],
+    tasks: [
+      { title: 'Vendor pricing', taskContract: { ...base, objective: 'Compare vendor pricing.' } },
+      { title: 'Vendor support', taskContract: { ...base, objective: 'Compare vendor support.' } },
+    ],
   }
 }
 

@@ -52,9 +52,30 @@ const decisionSchema = z.discriminatedUnion('tool', [
       forbiddenActions: z.array(z.string().trim().min(1).max(1_000)).max(50).default([]),
       risk: z.enum(['none', 'local_write', 'external_write', 'destructive']).default('none'),
       expectedArtifacts: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
+      acknowledgement: z.string().trim().min(1).max(4_000).optional(),
+      contextTaskId: z.string().uuid().optional(),
     }).strict(),
     confidence: z.number().min(0).max(1).default(0.9),
     rationaleCodes: z.array(z.string().min(1).max(80)).max(20).default(['durable_work']),
+  }).strict(),
+  z.object({
+    tool: z.literal('task.plan'),
+    arguments: z.object({
+      acknowledgement: z.string().trim().min(1).max(4_000),
+      tasks: z.array(z.object({
+        title: z.string().trim().min(1).max(200),
+        objective: z.string().trim().min(1).max(20_000),
+        deliverable: z.string().trim().min(1).max(2_000).default('Complete the requested task.'),
+        constraints: z.array(z.string().trim().min(1).max(1_000)).max(50).default([]),
+        acceptanceCriteria: z.array(z.string().trim().min(1).max(1_000)).max(50).default([]),
+        forbiddenActions: z.array(z.string().trim().min(1).max(1_000)).max(50).default([]),
+        risk: z.enum(['none', 'local_write', 'external_write', 'destructive']).default('none'),
+        expectedArtifacts: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
+        contextTaskId: z.string().uuid().optional(),
+      }).strict()).min(1).max(3),
+    }).strict(),
+    confidence: z.number().min(0).max(1).default(0.9),
+    rationaleCodes: z.array(z.string().min(1).max(80)).max(20).default(['parallel_workstreams']),
   }).strict(),
   z.object({
     tool: z.literal('schedule.create'),
@@ -124,6 +145,7 @@ const ROUTER_DECISION_TOOL: Tool = {
       Type.Literal('reply'),
       Type.Literal('clarify'),
       Type.Literal('task.create'),
+      Type.Literal('task.plan'),
       Type.Literal('schedule.create'),
       Type.Literal('routine.update'),
       Type.Literal('task.cancel'),
@@ -155,6 +177,16 @@ export type RouterDecision =
       action: 'create_task'
       title: string
       taskContract: TaskContract
+      acknowledgement?: string
+      contextTaskId?: string
+      confidence: number
+      rationaleCodes: string[]
+      memoryRefs: string[]
+    }
+  | {
+      action: 'create_tasks'
+      tasks: Array<{ title: string; taskContract: TaskContract; contextTaskId?: string }>
+      acknowledgement: string
       confidence: number
       rationaleCodes: string[]
       memoryRefs: string[]
@@ -204,6 +236,7 @@ export interface RouterDecisionInput {
   attachments: Array<{ name: string; kind?: 'file' | 'directory' }>
   recentMessages: VisibleMessage[]
   activeTasks: Task[]
+  recentTasks?: Task[]
   pendingApprovals: ApprovalRequest[]
   connectors: Array<{ id: string; kind: string; name: string; status: string; capabilities: string[] }>
   workingDirectory?: string
@@ -278,25 +311,8 @@ export class ModelRouterDecisionEngine implements RouterDecisionEngine {
               status: approval.status,
               createdAt: approval.createdAt,
             })),
-            activeTasks: input.activeTasks.map((task) => ({
-              id: task.id,
-              title: task.title,
-              status: task.status,
-              kind: task.kind ?? 'work',
-              waitingReason: task.waitingReason ?? null,
-              detail: task.detail ?? null,
-              approvalId: task.approvalId ?? null,
-              result: task.result === undefined
-                ? null
-                : {
-                    outcome: task.result.outcome,
-                    summary: task.result.summary,
-                    limitations: task.result.limitations,
-                  },
-              scheduledFor: task.scheduledFor ?? null,
-              recurrence: task.recurrence ?? 'none',
-              timezone: task.timezone ?? null,
-            })),
+            activeTasks: input.activeTasks.map(routerTaskContext),
+            recentTasks: (input.recentTasks ?? []).map(routerTaskContext),
             recentVisibleContext: recentContext(input.recentMessages),
             memoryContext: memory.context || null,
           }),
@@ -407,6 +423,30 @@ function recentContext(messages: VisibleMessage[]): Array<{ role: string; conten
   return selected
 }
 
+function routerTaskContext(task: Task) {
+  return {
+    id: task.id,
+    title: task.title,
+    status: task.status,
+    affinityKey: task.affinityKey ?? null,
+    continuedFromTaskId: task.continuedFromTaskId ?? null,
+    kind: task.kind ?? 'work',
+    waitingReason: task.waitingReason ?? null,
+    detail: task.detail ?? null,
+    approvalId: task.approvalId ?? null,
+    result: task.result === undefined
+      ? null
+      : {
+          outcome: task.result.outcome,
+          summary: task.result.summary,
+          limitations: task.result.limitations,
+        },
+    scheduledFor: task.scheduledFor ?? null,
+    recurrence: task.recurrence ?? 'none',
+    timezone: task.timezone ?? null,
+  }
+}
+
 function parseDecisionResponse(response: string): z.infer<typeof decisionSchema> {
   const trimmed = response.trim()
   if (trimmed.length === 0) throw new Error('Router returned an empty decision')
@@ -452,6 +492,8 @@ function toRouterDecision(
     return {
       action: 'create_task',
       title: value.arguments.title,
+      ...(value.arguments.acknowledgement === undefined ? {} : { acknowledgement: value.arguments.acknowledgement }),
+      ...(value.arguments.contextTaskId === undefined ? {} : { contextTaskId: value.arguments.contextTaskId }),
       confidence: value.confidence,
       rationaleCodes: value.rationaleCodes,
       memoryRefs,
@@ -467,6 +509,31 @@ function toRouterDecision(
         executionLane: 'background',
         expectedArtifacts: value.arguments.expectedArtifacts,
       },
+    }
+  }
+  if (value.tool === 'task.plan') {
+    return {
+      action: 'create_tasks',
+      acknowledgement: value.arguments.acknowledgement,
+      tasks: value.arguments.tasks.map((task) => ({
+        title: task.title,
+        ...(task.contextTaskId === undefined ? {} : { contextTaskId: task.contextTaskId }),
+        taskContract: {
+          objective: task.objective,
+          deliverable: task.deliverable,
+          constraints: task.constraints,
+          inputRefs: [],
+          sourceRefs: memoryRefs,
+          acceptanceCriteria: task.acceptanceCriteria,
+          forbiddenActions: task.forbiddenActions,
+          risk: task.risk,
+          executionLane: 'background',
+          expectedArtifacts: task.expectedArtifacts,
+        },
+      })),
+      confidence: value.confidence,
+      rationaleCodes: value.rationaleCodes,
+      memoryRefs,
     }
   }
   if (value.tool === 'schedule.create') {

@@ -160,6 +160,7 @@ const delegation: DelegationBridge = {
 
 const tasks: TaskBridge = {
   list: () => ipcRenderer.invoke('tasks:list'),
+  listProgress: () => ipcRenderer.invoke('tasks:list-progress'),
   get: (taskId: string) => ipcRenderer.invoke('tasks:get', taskId),
   create: (input: CreateTaskInput) => ipcRenderer.invoke('tasks:create', input),
   updateStatus: (taskId: string, update: TaskStatusUpdate) => ipcRenderer.invoke('tasks:update-status', { taskId, update }),

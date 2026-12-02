@@ -31,6 +31,9 @@ const DEFAULT_GRACE_MS = 5 * 60_000
  * Deterministic outer watchdog for durable Task runs. It detects orphaned
  * ownership and silent Workers, asks once for a result, then pauses the Task
  * for the person instead of claiming success or failure.
+ *
+ * Admission, Session affinity and concurrency belong to TaskKeeper. The Guard
+ * only intervenes after TaskKeeper has already admitted a run.
  */
 export class TaskGuardService {
   private readonly intervalMs: number
