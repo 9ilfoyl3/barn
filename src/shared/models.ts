@@ -392,6 +392,15 @@ export interface VisibleResultCard {
   image?: VisibleResultCardImage
 }
 
+export type VisibleTaskRefRole = 'created' | 'mentioned' | 'result'
+
+/** A Task named by one visible message. The Task row remains the canonical status source. */
+export interface VisibleTaskRef {
+  taskId: string
+  title?: string
+  role: VisibleTaskRefRole
+}
+
 export interface VisibleMessage {
   id: string
   threadId: string
@@ -435,6 +444,7 @@ export type RouterDecisionKind =
   | 'reply'
   | 'clarify'
   | 'create_task'
+  | 'create_tasks'
   | 'update_task'
   | 'cancel_task'
   | 'answer_task'
@@ -552,6 +562,28 @@ export type TaskOrigin = 'user' | 'automation'
 export type TaskPresentation = 'task' | 'routine'
 export type TaskWaitingReason = 'input' | 'approval' | 'review'
 export type TaskOutcome = 'completed' | 'needs_input' | 'needs_review' | 'failed' | 'cancelled'
+export type TaskProgressPhase =
+  | 'queued'
+  | 'starting'
+  | 'thinking'
+  | 'tool'
+  | 'responding'
+  | 'waiting'
+  | 'finishing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+/** Host-normalized progress for one Task. Raw Worker reasoning never crosses this boundary. */
+export interface TaskProgressSnapshot {
+  taskId: string
+  status: TaskStatus
+  phase: TaskProgressPhase
+  toolName?: string
+  detail?: string
+  startedAt?: string
+  updatedAt: string
+}
 
 export interface RoutineCardDraft {
   /** Short, user-facing description of the action the routine card offers. */
@@ -579,6 +611,10 @@ export interface Task {
   origin: TaskOrigin
   presentation?: TaskPresentation
   sessionId?: string
+  /** Durable context lane shared by related Tasks. Tasks in one lane reuse one Session. */
+  affinityKey?: string
+  /** The Task whose context this Task continues. */
+  continuedFromTaskId?: string
   approvalId?: string
   contract?: TaskContract
   result?: TaskResultEnvelope
@@ -604,6 +640,8 @@ export interface CreateTaskInput {
   presentation?: TaskPresentation
   status?: 'proposed' | 'queued'
   sessionId?: string
+  affinityKey?: string
+  continuedFromTaskId?: string
   contract?: TaskContract
   prompt?: string
   visiblePrompt?: string
@@ -629,10 +667,15 @@ export interface UpdateRoutineInput {
   timezone: string
 }
 
-export type TaskLiveEvent = {
-  type: 'task.updated'
-  task: Task
-}
+export type TaskLiveEvent =
+  | {
+      type: 'task.updated'
+      task: Task
+    }
+  | {
+      type: 'task.progress'
+      progress: TaskProgressSnapshot
+    }
 
 export interface TaskContinuationResult {
   task: Task
@@ -642,6 +685,7 @@ export interface TaskContinuationResult {
 
 export interface TaskBridge {
   list(): Promise<Task[]>
+  listProgress(): Promise<TaskProgressSnapshot[]>
   get(taskId: string): Promise<Task>
   create(input: CreateTaskInput): Promise<Task>
   updateStatus(taskId: string, update: TaskStatusUpdate): Promise<Task>

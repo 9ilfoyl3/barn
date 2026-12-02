@@ -21,8 +21,8 @@ describe('TaskRunStore', () => {
     const task = h.tasks.create({ title: 'Background task', origin: 'user', prompt: 'Do work.', status: 'queued' })
     const session = h.sessions.createSession(task.title)
     h.tasks.assignSession(task.id, session.id)
-    const first = h.sessions.taskRuns.start({ taskId: task.id, sessionId: session.id, leaseOwner: 'desktop', leaseMs: 60_000 })
-    expect(first).toMatchObject({ attempt: 1, status: 'running', guardState: 'watching' })
+    const first = h.sessions.taskRuns.start({ taskId: task.id, sessionId: session.id, runtimeId: 'runtime:session-1', leaseOwner: 'desktop', leaseMs: 60_000 })
+    expect(first).toMatchObject({ attempt: 1, status: 'running', guardState: 'watching', runtimeId: 'runtime:session-1' })
     const tick = new Date(Date.parse(first.startedAt) + 5_000)
     expect(h.sessions.taskRuns.heartbeat(first.id, 60_000, true, tick).lastProgressAt).toBe(tick.toISOString())
     expect(h.sessions.taskRuns.guard(first.id, 'nudged', tick)).toMatchObject({ guardState: 'nudged', guardAttempts: 1 })
@@ -36,6 +36,7 @@ describe('TaskRunStore', () => {
       status: 'failed',
       guardState: 'nudged',
       lastError: 'Private provider failure.',
+      runtimeId: 'runtime:session-1',
     })
     reopened.close()
   })

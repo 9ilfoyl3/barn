@@ -11,8 +11,10 @@ import { TaskService } from '../../src/main/tasks/task-service'
 import { ThreadService } from '../../src/main/threads/thread-service'
 
 class FakeAgent {
+  readonly reserveSession = vi.fn(async (sessionId: string) => ({ runtimeId: `runtime:${sessionId}` }))
   readonly prompt = vi.fn(async (_sessionId: string, _text: string) => {})
   readonly cancel = vi.fn(async (_sessionId: string) => {})
+  readonly closeSession = vi.fn(async (_sessionId: string) => {})
   private readonly listeners = new Set<(event: SessionLiveEvent) => void>()
 
   onLiveEvent(listener: (event: SessionLiveEvent) => void): () => void {
@@ -25,11 +27,15 @@ class FakeAgent {
   }
 }
 
-async function harness(maxConcurrent = 1, options: {
+async function harness(maxConcurrent: number | null = 1, options: {
   now?: () => Date
   threads?: ThreadService
   withThreads?: boolean
   taskEffectsForTask?: (taskId: string) => TaskEffectSnapshot[]
+  resources?: () => { freeMemory: number; totalMemory: number; processRss: number; loadAverage: number; cpuCount: number }
+  getProviderId?: (task: Task) => string | undefined
+  providerConcurrency?: Record<string, number>
+  sessionIdleMs?: number
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'barn-task-runner-'))
   const sessions = new SessionStore(join(directory, 'sessions.db'), new AesGcmEventCipher(randomBytes(32)))
@@ -42,21 +48,36 @@ async function harness(maxConcurrent = 1, options: {
     tasks,
     sessions,
     {
-      maxConcurrent,
+      ...(maxConcurrent === null ? {} : { maxConcurrent }),
+      ...(options.getProviderId === undefined ? {} : { getProviderId: options.getProviderId }),
+      ...(options.providerConcurrency === undefined ? {} : { providerConcurrency: options.providerConcurrency }),
+      ...(options.sessionIdleMs === undefined ? {} : { sessionIdleMs: options.sessionIdleMs }),
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.taskEffectsForTask === undefined ? {} : { taskEffectsForTask: options.taskEffectsForTask }),
+      resources: options.resources ?? (() => ({
+        freeMemory: 8 * 1024 * 1024 * 1024,
+        totalMemory: 16 * 1024 * 1024 * 1024,
+        processRss: 512 * 1024 * 1024,
+        loadAverage: 0,
+        cpuCount: 8,
+      })),
     },
     threads,
   )
   return { sessions, tasks, agent, runner, threads }
 }
 
-async function waitForTask(tasks: TaskService, taskId: string, predicate: (task: Task) => boolean): Promise<Task> {
+async function waitForTask(
+  tasks: TaskService,
+  taskId: string,
+  predicate: (task: Task) => boolean,
+  timeout = 3_000,
+): Promise<Task> {
   let latest: Task | undefined
   await vi.waitFor(() => {
     latest = tasks.get(taskId)
     expect(predicate(latest)).toBe(true)
-  })
+  }, { timeout })
   return latest!
 }
 
@@ -97,6 +118,11 @@ describe('TaskRunner', () => {
 
     const running = await waitForTask(h.tasks, task.id, (current) => current.status === 'running')
     expect(running.sessionId).toBeDefined()
+    expect(h.tasks.progress(task.id)).toMatchObject({
+      taskId: task.id,
+      status: 'running',
+      phase: 'starting',
+    })
     expect(h.agent.prompt).toHaveBeenCalledWith(
       running.sessionId,
       'Read the notes and produce a concise summary.',
@@ -111,8 +137,23 @@ describe('TaskRunner', () => {
       }),
     )
 
+    h.agent.emit({
+      type: 'tool.started',
+      sessionId: running.sessionId!,
+      runId: 'run-progress',
+      toolCallId: 'tool-1',
+      toolName: 'browser_observe',
+      arguments: '{}',
+    })
+    expect(h.tasks.progress(task.id)).toMatchObject({
+      status: 'running',
+      phase: 'tool',
+      toolName: 'browser_observe',
+    })
+
     finishWorker(h, running.sessionId!, 'The project notes were summarized.')
     await waitForTask(h.tasks, task.id, (current) => current.status === 'completed')
+    expect(h.tasks.progress(task.id)).toMatchObject({ status: 'completed', phase: 'completed' })
     expect(h.tasks.get(task.id).result).toMatchObject({
       outcome: 'completed',
       summary: 'The project notes were summarized.',
@@ -129,6 +170,7 @@ describe('TaskRunner', () => {
       status: 'completed',
       attempt: 1,
       guardState: 'watching',
+      runtimeId: `runtime:${running.sessionId}`,
     })
     h.runner.stop()
     h.sessions.close()
@@ -558,7 +600,183 @@ describe('TaskRunner', () => {
     h.runner.stop()
     h.sessions.close()
   })
+
+  it('has no fixed task-count ceiling by default', async () => {
+    const h = await harness(null)
+    h.runner.start()
+    const tasks = Array.from({ length: 5 }, (_, index) => h.tasks.create({
+      title: `Parallel ${index}`,
+      origin: 'user',
+      prompt: `Run parallel task ${index}.`,
+    }))
+
+    await vi.waitFor(() => {
+      expect(tasks.every((task) => h.tasks.get(task.id).status === 'running')).toBe(true)
+    })
+    expect(h.agent.prompt).toHaveBeenCalledTimes(5)
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('reuses one Session for related Tasks in the same affinity lane', async () => {
+    const h = await harness(1)
+    h.runner.start()
+    const first = h.tasks.create({
+      title: 'First in lane',
+      origin: 'user',
+      prompt: 'Build the initial context.',
+      affinityKey: 'lane-a',
+    })
+    const firstRun = await waitForTask(h.tasks, first.id, (task) => task.status === 'running')
+    finishWorker(h, firstRun.sessionId!, 'The first context is ready.')
+    await waitForTask(h.tasks, first.id, (task) => task.status === 'completed')
+
+    const second = h.tasks.create({
+      title: 'Second in lane',
+      origin: 'user',
+      prompt: 'Continue using the first context.',
+      affinityKey: 'lane-a',
+      continuedFromTaskId: first.id,
+    })
+    const secondRun = await waitForTask(h.tasks, second.id, (task) => task.status === 'running')
+    expect(secondRun.sessionId).toBe(firstRun.sessionId)
+    expect(h.agent.prompt).toHaveBeenLastCalledWith(
+      firstRun.sessionId,
+      'Continue using the first context.',
+      [],
+      undefined,
+      undefined,
+      expect.objectContaining({ recordUserMessage: true }),
+    )
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('serializes related Tasks while their shared Session is running', async () => {
+    const h = await harness(2)
+    h.runner.start()
+    const first = h.tasks.create({
+      title: 'First lane task',
+      origin: 'user',
+      prompt: 'Work in the lane.',
+      affinityKey: 'lane-serial',
+    })
+    const second = h.tasks.create({
+      title: 'Second lane task',
+      origin: 'user',
+      prompt: 'Continue in the lane.',
+      affinityKey: 'lane-serial',
+    })
+    const firstRun = await waitForTask(h.tasks, first.id, (task) => task.status === 'running')
+    expect(h.tasks.get(second.id).status).toBe('queued')
+    expect(h.agent.prompt).toHaveBeenCalledTimes(1)
+
+    finishWorker(h, firstRun.sessionId!, 'First lane task completed.')
+    await waitForTask(h.tasks, first.id, (task) => task.status === 'completed')
+    await waitForTask(h.tasks, second.id, (task) => task.status === 'running', 5_000)
+    expect(h.tasks.get(second.id).sessionId).toBe(firstRun.sessionId)
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('serializes Tasks that claim the same workspace for writes', async () => {
+    const h = await harness(2)
+    h.runner.start()
+    const first = h.tasks.create({
+      title: 'Write A',
+      origin: 'user',
+      prompt: 'Write in the workspace.',
+      workingDirectory: '/tmp/shared-barn-workspace',
+      contract: writeContract(),
+    })
+    const second = h.tasks.create({
+      title: 'Write B',
+      origin: 'user',
+      prompt: 'Write again in the workspace.',
+      workingDirectory: '/tmp/shared-barn-workspace',
+      contract: writeContract(),
+    })
+    const firstRun = await waitForTask(h.tasks, first.id, (task) => task.status === 'running')
+    expect(h.tasks.get(second.id).status).toBe('queued')
+    expect(h.agent.prompt).toHaveBeenCalledTimes(1)
+
+    finishWorker(h, firstRun.sessionId!, 'First write complete.')
+    await waitForTask(h.tasks, second.id, (task) => task.status === 'running')
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('respects a Provider concurrency lane when one is configured', async () => {
+    const h = await harness(2, {
+      getProviderId: () => 'provider-a',
+      providerConcurrency: { 'provider-a': 1 },
+    })
+    h.runner.start()
+    const first = h.tasks.create({ title: 'Provider A', origin: 'user', prompt: 'Run A.' })
+    const second = h.tasks.create({ title: 'Provider B', origin: 'user', prompt: 'Run B.' })
+    const firstRun = await waitForTask(h.tasks, first.id, (task) => task.status === 'running')
+    expect(h.tasks.get(second.id).status).toBe('queued')
+    finishWorker(h, firstRun.sessionId!, 'Provider A complete.')
+    await waitForTask(h.tasks, second.id, (task) => task.status === 'running')
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('keeps new work queued under critical memory pressure', async () => {
+    const h = await harness(2, {
+      resources: () => ({
+        freeMemory: 256 * 1024 * 1024,
+        totalMemory: 16 * 1024 * 1024 * 1024,
+        processRss: 12 * 1024 * 1024 * 1024,
+        loadAverage: 0,
+        cpuCount: 8,
+      }),
+    })
+    h.runner.start()
+    const first = h.tasks.create({ title: 'Memory A', origin: 'user', prompt: 'Run A.' })
+    const second = h.tasks.create({ title: 'Memory B', origin: 'user', prompt: 'Run B.' })
+    await waitForTask(h.tasks, first.id, (task) => task.status === 'running')
+    expect(h.tasks.get(second.id).status).toBe('queued')
+    expect(h.agent.prompt).toHaveBeenCalledTimes(1)
+    h.runner.stop()
+    h.sessions.close()
+  })
+
+  it('closes idle Session runtime while keeping the durable transcript', async () => {
+    let now = new Date('2026-11-18T00:00:00.000Z')
+    const h = await harness(1, {
+      now: () => now,
+      sessionIdleMs: 30_000,
+    })
+    h.runner.start()
+    const task = h.tasks.create({ title: 'Idle session', origin: 'user', prompt: 'Run once.' })
+    const running = await waitForTask(h.tasks, task.id, (current) => current.status === 'running')
+    finishWorker(h, running.sessionId!, 'Done.')
+    await waitForTask(h.tasks, task.id, (current) => current.status === 'completed')
+    now = new Date(now.getTime() + 31_000)
+
+    expect(await h.runner.reapIdleSessions()).toBe(1)
+    expect(h.agent.closeSession).toHaveBeenCalledWith(running.sessionId)
+    expect(h.sessions.read(running.sessionId!).length).toBeGreaterThan(0)
+    h.runner.stop()
+    h.sessions.close()
+  })
 })
+
+function writeContract() {
+  return {
+    objective: 'Write to the shared workspace.',
+    deliverable: 'Changed files.',
+    constraints: [],
+    inputRefs: [],
+    sourceRefs: [],
+    acceptanceCriteria: [],
+    forbiddenActions: [],
+    risk: 'local_write' as const,
+    executionLane: 'background' as const,
+    expectedArtifacts: [],
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

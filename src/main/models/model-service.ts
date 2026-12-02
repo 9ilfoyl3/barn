@@ -23,6 +23,7 @@ export class ModelService {
   private readonly settings: ModelSettingsStore
   private readonly runtime: PiModelRuntime
   private readonly credentials: EncryptedCredentialStore
+  private defaultSelection: ModelSelection | undefined
 
   constructor(userDataDirectory: string) {
     const modelsDirectory = join(userDataDirectory, 'models')
@@ -37,10 +38,12 @@ export class ModelService {
   async initialize(): Promise<void> {
     const current = await this.settings.read()
     this.runtime.replaceCustomProviders(current.customProviders)
+    this.defaultSelection = current.defaultModel
   }
 
   async getSnapshot(): Promise<ModelConfigSnapshot> {
     const settings = await this.settings.read()
+    this.defaultSelection = settings.defaultModel
     const customIds = new Set(settings.customProviders.map((provider) => provider.id))
     const providers = await Promise.all(this.runtime.getProviders().map(async (provider) => {
       const auth = await this.runtime.checkAuth(provider.id)
@@ -81,6 +84,10 @@ export class ModelService {
 
   getModelDescriptor(selection: ModelSelection): ModelDescriptor | undefined {
     return this.runtime.getModelDescriptor(selection)
+  }
+
+  getDefaultSelection(): ModelSelection | undefined {
+    return this.defaultSelection
   }
 
   getModelFingerprint(selection: ModelSelection): string | undefined {

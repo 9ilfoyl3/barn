@@ -32,8 +32,9 @@ describe('agent prompt composition', () => {
       '## Channel and language',
     ])
     expect(ordered).toEqual(ordered.toSorted((left, right) => left - right))
-    expect(prompt).toContain('default executor for ordinary synchronous work')
-    expect(prompt).toContain('Do not create a Task merely because the request needs multiple tool calls')
+    expect(prompt).toContain('front-door coordinator')
+    expect(prompt).toContain('Use task.plan when the request contains two or three independent workstreams')
+    expect(prompt).toContain('Always include a short acknowledgement')
     expect(prompt).toContain('Call ordinary business tools through the single native tool `call`')
     expect(prompt).toContain('connector_call')
     expect(prompt).toContain('read_file')

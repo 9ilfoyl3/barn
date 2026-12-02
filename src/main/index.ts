@@ -30,7 +30,7 @@ import { registerRoutineIpc } from './tasks/routine-ipc'
 import { registerRouterIpc } from './router/router-ipc'
 import { RouterService } from './router/router-service'
 import { ModelRouterDecisionEngine } from './router/router-decision'
-import { TaskRunner } from './tasks/task-runner'
+import { TaskKeeper } from './tasks/task-keeper'
 import { TaskGuardService } from './tasks/task-guard'
 import { TaskService } from './tasks/task-service'
 import { TaskActionCoordinator } from './tasks/task-action-coordinator'
@@ -80,7 +80,7 @@ let sessionStore: SessionStore | undefined
 let agentService: AgentService | undefined
 let taskService: TaskService | undefined
 let taskConversationService: TaskConversationService | undefined
-let taskRunner: TaskRunner | undefined
+let taskKeeper: TaskKeeper | undefined
 let taskGuardService: TaskGuardService | undefined
 let routerService: RouterService | undefined
 let permissionService: PermissionService | undefined
@@ -198,7 +198,7 @@ function showTasks(): void {
 }
 
 function resumeWork(): void {
-  taskRunner?.kick()
+  taskKeeper?.kick()
   void memoryExtractionService?.runOnce().catch(() => undefined)
   void localSourceService?.pollNow()
   void actionService?.runDue()
@@ -395,8 +395,13 @@ void app.whenReady().then(async () => {
       getPendingApprovals: () => permissionService?.listPending() ?? [],
     },
   )
-  taskRunner = new TaskRunner(agentService, taskService, sessionStore, {
-    routerRequestIdForTask: (taskId) => routerService?.getSnapshot().requests.findLast((request) => request.taskId === taskId)?.id,
+  taskKeeper = new TaskKeeper(agentService, taskService, sessionStore, {
+    routerRequestIdForTask: (taskId) => routerService?.requestIdForTask(taskId),
+    providerConcurrency: taskProviderConcurrency(),
+    getProviderId: () => modelService?.getDefaultSelection()?.providerId,
+    ...(positiveNumber(process.env.BARN_TASK_SESSION_IDLE_MS) === undefined
+      ? {}
+      : { sessionIdleMs: positiveNumber(process.env.BARN_TASK_SESSION_IDLE_MS)! }),
     taskEffectsForTask: (taskId) => actionService?.list()
       .filter((action) => action.taskId === taskId)
       .map((action) => ({
@@ -406,11 +411,11 @@ void app.whenReady().then(async () => {
         ...(action.lastError === undefined ? {} : { lastError: action.lastError }),
       })) ?? [],
   }, threadService)
-  taskRunner.start()
+  taskKeeper.start()
   taskGuardService = new TaskGuardService(
     taskService,
     sessionStore.taskRuns,
-    taskRunner,
+    taskKeeper,
     {
       ...(positiveNumber(process.env.BARN_TASK_GUARD_INTERVAL_MS) === undefined ? {} : { intervalMs: positiveNumber(process.env.BARN_TASK_GUARD_INTERVAL_MS)! }),
       ...(positiveNumber(process.env.BARN_TASK_GUARD_SILENT_MS) === undefined ? {} : { silentMs: positiveNumber(process.env.BARN_TASK_GUARD_SILENT_MS)! }),
@@ -497,6 +502,20 @@ function positiveNumber(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
 }
 
+function taskProviderConcurrency(): Record<string, number> {
+  const value = process.env.BARN_TASK_PROVIDER_CONCURRENCY
+  if (value === undefined || value.trim() === '') return {}
+  const limits: Record<string, number> = {}
+  for (const entry of value.split(',')) {
+    const [providerId, rawLimit] = entry.trim().split(/[:=]/u, 2)
+    const limit = positiveNumber(rawLimit)
+    if (providerId !== undefined && providerId.trim() !== '' && limit !== undefined) {
+      limits[providerId.trim()] = Math.max(1, Math.floor(limit))
+    }
+  }
+  return limits
+}
+
 async function clearDingTalkLegacyCredentials(connectors: ConnectorService): Promise<void> {
   for (const connector of await connectors.list()) {
     if (connector.kind !== 'dingtalk') continue
@@ -523,8 +542,8 @@ app.on('before-quit', (event) => {
   lifecycle = undefined
   taskGuardService?.stop()
   taskGuardService = undefined
-  taskRunner?.stop()
-  taskRunner = undefined
+  taskKeeper?.stop()
+  taskKeeper = undefined
   routerService?.stop()
   routerService = undefined
   taskService = undefined

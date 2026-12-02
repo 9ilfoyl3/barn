@@ -6,7 +6,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { enterWorkspace } from './workspace'
 
 test('routes a high-confidence side-effect request through the durable Task path', async () => {
-  const server = await startModelServer('The requested message is ready for approval.')
+  const server = await startModelServer('The requested message is ready for approval.', 1_500)
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('Mock server did not bind')
   const userData = await mkdtemp(join(tmpdir(), 'barn-delegation-routing-e2e-'))
@@ -59,16 +59,33 @@ test('routes a high-confidence side-effect request through the durable Task path
     expect(task?.prompt).toContain('Task goal:')
     expect(task?.prompt).toContain('Expected deliverable:')
     expect(task?.visiblePrompt).toBe(request)
+    await expect(page.locator('.conversation-task-card', { hasText: request })).toBeVisible()
+    await expect(page.locator('.conversation-task-card [data-useanimations]')).toBeVisible()
+    await expect(page.locator('.conversation-task-dock')).toContainText(request)
+    await page.screenshot({ path: 'test-results/barn-conversation-task-dock.png', fullPage: true })
     await expect(page.locator('.task-rail-card', { hasText: request })).toBeVisible()
 
     await expect.poll(async () => page.evaluate(async (taskId) => (await window.barn.tasks.get(taskId)).status, task!.id), { timeout: 15_000 }).toBe('completed')
     await expect(page.locator('.barn-thinking-indicator')).toHaveCount(0)
+    const taskDock = page.locator('.conversation-task-dock')
+    await expect(taskDock).toHaveAttribute('data-collapsed', 'true')
+    await expect(taskDock).toContainText('1/1')
+    await taskDock.getByRole('button', { name: /Task plan/ }).click()
+    await expect(taskDock.locator('.beui-task-todo-row[data-status="completed"]')).toBeVisible()
     await page.locator('.task-rail-card').click()
     await expect(page.locator('.task-detail-page')).toContainText('The requested message is ready for approval.')
     const thread = await page.evaluate(async () => (await window.barn.threads.getSnapshot()).messages)
-    expect(thread).toHaveLength(2)
+    expect(thread).toHaveLength(3)
     expect(thread).toEqual(expect.arrayContaining([
       expect.objectContaining({ role: 'user', content: request }),
+      expect.objectContaining({
+        role: 'assistant',
+        content: expect.stringContaining('I’ve set this up'),
+        metadata: expect.objectContaining({
+          taskAnnouncement: true,
+          taskRefs: [expect.objectContaining({ taskId: task!.id, role: 'created' })],
+        }),
+      }),
       expect.objectContaining({
         role: 'assistant',
         content: 'The requested message is ready for approval.',
@@ -87,7 +104,7 @@ test('routes a high-confidence side-effect request through the durable Task path
   }
 })
 
-async function startModelServer(text: string): Promise<Server> {
+async function startModelServer(text: string, delayFinalMs = 0): Promise<Server> {
   let calls = 0
   const server = createServer((request, response) => {
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
@@ -95,8 +112,9 @@ async function startModelServer(text: string): Promise<Server> {
       return
     }
     request.resume()
-    request.on('end', () => {
+    request.on('end', async () => {
       calls++
+      if (calls > 1 && delayFinalMs > 0) await new Promise((resolve) => setTimeout(resolve, delayFinalMs))
       const content = calls === 1
         ? JSON.stringify({
             tool: 'task.create',
