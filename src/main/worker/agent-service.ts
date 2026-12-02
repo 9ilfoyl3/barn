@@ -7,22 +7,26 @@ import type {
   AttachmentDescriptor,
   AgentPromptOptions,
   SessionTimelineEvent,
+  SessionRuntimeSnapshot,
 } from '../../shared/models'
-import type { WorkerToHostMessage } from '../../shared/agent-protocol'
+import type { HostToWorkerMessage } from '../../shared/agent-protocol'
 import { ModelStreamBroker } from '../models/model-stream-broker'
 import type { ModelService } from '../models/model-service'
-import type { ToolService } from '../tools/tool-service'
+import type { ToolExecutor } from '../tools/tool-service'
 import type { SessionStore } from '../session/session-store'
-import { WorkerSupervisor, type WorkerSupervisorStatus } from './worker-supervisor'
+import type {
+  SessionRuntimeController,
+  SessionRuntimeMessageEvent,
+} from './session-runtime-manager'
 import type { MemoryService } from '../memory/memory-service'
 import type { ThreadService } from '../threads/thread-service'
 import type { SkillService } from '../skills/skill-service'
 
 export class AgentService {
-  private readonly broker: ModelStreamBroker
+  private readonly brokers = new Map<string, ModelStreamBroker>()
   private readonly openSessions = new Map<string, string>()
   private readonly startingRuns = new Map<string, { cancelRequested: boolean }>()
-  private readonly activeTools = new Map<string, AbortController>()
+  private readonly activeTools = new Map<string, { sessionId: string; controller: AbortController }>()
   private readonly liveListeners = new Set<(event: SessionLiveEvent) => void>()
   private readonly promptProjections = new Map<string, {
     projectUserMessage: boolean
@@ -37,21 +41,24 @@ export class AgentService {
   }>()
 
   constructor(
-    private readonly supervisor: WorkerSupervisor,
+    private readonly runtime: SessionRuntimeController,
     private readonly models: ModelService,
     private readonly sessions: SessionStore,
-    private readonly tools: ToolService,
+    private readonly tools: ToolExecutor,
     private readonly memory?: Pick<MemoryService, 'contextForPrompt' | 'contextForPromptWithSources'>,
     private readonly threads?: Pick<ThreadService, 'appendMessage'>,
     private readonly skills?: Pick<SkillService, 'agentContext' | 'getRevision'>,
   ) {
-    this.broker = new ModelStreamBroker(models, (message) => supervisor.post(message))
-    supervisor.onMessage((message) => this.handleWorkerMessage(message))
-    supervisor.onStatus((status) => this.handleWorkerStatus(status))
+    this.runtime.onMessage((event) => this.handleWorkerMessage(event))
+    this.runtime.onEvent((event) => {
+      if (event.type === 'runtime.exited' && !event.expected) {
+        this.handleRuntimeExit(event.sessionId, event.code)
+      }
+    })
   }
 
   async start(): Promise<void> {
-    await this.supervisor.start()
+    // Runtimes start lazily after TaskKeeper admits a Session.
   }
 
   async prompt(
@@ -78,34 +85,8 @@ export class AgentService {
       ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
     })
     try {
-      const snapshot = await this.models.getSnapshot()
-      const selection = snapshot.defaultModel
-      if (selection === undefined) throw new Error('Configure a default model before chatting')
-      const model = this.models.getModelDescriptor(selection)
-      if (model === undefined) throw new Error('The selected model is no longer available')
-      const reasoningEffort = resolveReasoningEffort(
-        snapshot.defaultReasoningEffort,
-        model.reasoningEfforts,
-      )
-      let session = this.sessions.ensureSession(sessionId, 'New session', workingDirectory)
-      if (workingDirectory !== undefined && session.workingDirectory !== workingDirectory) {
-        session = this.sessions.updateWorkingDirectory(sessionId, workingDirectory)
-      }
-
-      const skillContext = this.skills?.agentContext() ?? ''
-      const skillRevision = this.skills?.getRevision() ?? 'none'
-      const sessionKey = `${this.models.getModelFingerprint(selection)
-        ?? `${selection.providerId}:${selection.modelId}`}:${reasoningEffort ?? 'off'}:skills:${skillRevision}`
-      if (this.openSessions.get(sessionId) !== sessionKey) {
-        await this.supervisor.openSession({
-          sessionId,
-          messages: this.loadAgentMessages(sessionId),
-          model,
-          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-          ...(skillContext === '' ? {} : { skillContext, skillRevision }),
-        })
-        this.openSessions.set(sessionId, sessionKey)
-      }
+      await this.reserveSession(sessionId, workingDirectory)
+      const session = this.sessions.getSession(sessionId)
 
       const [userEvent] = options.recordUserMessage === false
         ? []
@@ -168,11 +149,11 @@ export class AgentService {
         // Memory is an enhancement; a retrieval failure must not block the user's prompt.
       }
       const parentContext = this.parentSessionContext(session.parentSessionId)
-      await this.supervisor.prompt(
+      await this.runtime.prompt(
         sessionId,
         `${trimmed}${workingDirectoryContext}${attachmentContext}${memoryContext}${parentContext}`,
       )
-      if (startingRun.cancelRequested) await this.supervisor.cancel(sessionId)
+      if (startingRun.cancelRequested) await this.runtime.cancel(sessionId)
       return this.sessions.getSession(sessionId)
     } catch (error) {
       this.promptProjections.delete(sessionId)
@@ -182,6 +163,49 @@ export class AgentService {
     }
   }
 
+  /** Ensure the Session has an admitted, isolated runtime before Task state turns running. */
+  async reserveSession(
+    sessionId: string,
+    workingDirectory?: string,
+  ): Promise<SessionRuntimeSnapshot> {
+    const snapshot = await this.models.getSnapshot()
+    const selection = snapshot.defaultModel
+    if (selection === undefined) throw new Error('Configure a default model before chatting')
+    const model = this.models.getModelDescriptor(selection)
+    if (model === undefined) throw new Error('The selected model is no longer available')
+    const reasoningEffort = resolveReasoningEffort(
+      snapshot.defaultReasoningEffort,
+      model.reasoningEfforts,
+    )
+    let session = this.sessions.ensureSession(sessionId, 'New session', workingDirectory)
+    if (workingDirectory !== undefined && session.workingDirectory !== workingDirectory) {
+      session = this.sessions.updateWorkingDirectory(sessionId, workingDirectory)
+    }
+
+    const skillContext = this.skills?.agentContext() ?? ''
+    const skillRevision = this.skills?.getRevision() ?? 'none'
+    const sessionKey = `${this.models.getModelFingerprint(selection)
+      ?? `${selection.providerId}:${selection.modelId}`}:${reasoningEffort ?? 'off'}:skills:${skillRevision}`
+    const previousKey = this.openSessions.get(sessionId)
+    if (previousKey !== undefined && previousKey !== sessionKey) {
+      if (session.status === 'running') {
+        throw new Error('Cannot change model or skills while a Session is running')
+      }
+      await this.runtime.closeSession(sessionId)
+      this.openSessions.delete(sessionId)
+    }
+
+    const runtime = await this.runtime.ensureStarted(sessionId, {
+      sessionId,
+      messages: this.loadAgentMessages(sessionId),
+      model,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      ...(skillContext === '' ? {} : { skillContext, skillRevision }),
+    })
+    this.openSessions.set(sessionId, sessionKey)
+    return runtime
+  }
+
   async cancel(sessionId: string): Promise<void> {
     const startingRun = this.startingRuns.get(sessionId)
     if (startingRun !== undefined) {
@@ -189,7 +213,25 @@ export class AgentService {
       return
     }
     this.sessions.getSession(sessionId)
-    await this.supervisor.cancel(sessionId)
+    try {
+      await this.runtime.cancel(sessionId)
+    } catch (error) {
+      if (this.runtime.snapshot().some((runtime) => runtime.sessionId === sessionId)) {
+        await this.runtime.killSession(sessionId)
+        return
+      }
+      throw error
+    }
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    if (this.sessions.getSession(sessionId).status === 'running') {
+      throw new Error('Cannot close a running Agent Session')
+    }
+    await this.runtime.closeSession(sessionId)
+    this.openSessions.delete(sessionId)
+    this.brokers.get(sessionId)?.abortAll()
+    this.brokers.delete(sessionId)
   }
 
   setWorkingDirectory(sessionId: string, workingDirectory: string): SessionSummary {
@@ -220,14 +262,21 @@ export class AgentService {
     return () => this.liveListeners.delete(listener)
   }
 
-  async stop(): Promise<void> {
-    this.broker.abortAll()
-    for (const controller of this.activeTools.values()) controller.abort()
-    this.activeTools.clear()
-    await this.supervisor.stop()
+  runtimeSnapshot(): SessionRuntimeSnapshot[] {
+    return this.runtime.snapshot()
   }
 
-  private handleWorkerMessage(message: WorkerToHostMessage): void {
+  async stop(graceMs = 0): Promise<void> {
+    for (const broker of this.brokers.values()) broker.abortAll()
+    this.brokers.clear()
+    for (const active of this.activeTools.values()) active.controller.abort()
+    this.activeTools.clear()
+    if (this.runtime.shutdown !== undefined) await this.runtime.shutdown(graceMs)
+    else await this.runtime.stop()
+  }
+
+  private handleWorkerMessage(event: SessionRuntimeMessageEvent): void {
+    const { sessionId, message } = event
     switch (message.type) {
       case 'session.append': {
         try {
@@ -247,9 +296,9 @@ export class AgentService {
           // Do not publish a session summary update for every streamed message. The
           // renderer reloads the timeline from those updates, which would duplicate
           // the same assistant turn alongside the transient live stream.
-          this.supervisor.post({ type: 'request.ok', requestId: message.requestId, result: true })
+          this.postToRuntime(sessionId, { type: 'request.ok', requestId: message.requestId, result: true })
         } catch (error) {
-          this.supervisor.post({
+          this.postToRuntime(sessionId, {
             type: 'request.error',
             requestId: message.requestId,
             error: errorMessage(error),
@@ -291,43 +340,45 @@ export class AgentService {
         return
       }
       case 'model.start':
-        this.broker.start(message)
+        this.brokerFor(sessionId).start(message)
         return
       case 'model.abort':
-        this.broker.abort(message.requestId)
+        this.brokers.get(sessionId)?.abort(message.requestId)
         return
       case 'tool.execute': {
         const controller = new AbortController()
-        this.activeTools.set(message.requestId, controller)
+        this.activeTools.set(message.requestId, { sessionId, controller })
         void this.tools.execute(message.toolName, message.args, {
-          workingDirectory: this.sessions.getSession(message.sessionId).workingDirectory,
-          sessionId: message.sessionId,
-          ...(this.promptProjections.get(message.sessionId)?.taskId === undefined
+          workingDirectory: this.sessions.getSession(sessionId).workingDirectory,
+          sessionId,
+          ...(this.promptProjections.get(sessionId)?.taskId === undefined
             ? {}
-            : { taskId: this.promptProjections.get(message.sessionId)!.taskId }),
+            : { taskId: this.promptProjections.get(sessionId)!.taskId }),
           signal: controller.signal,
         })
           .then((result) => {
-            if (!controller.signal.aborted) this.supervisor.post({
+            if (!controller.signal.aborted) this.postToRuntime(sessionId, {
               type: 'request.ok',
               requestId: message.requestId,
               result,
             })
           })
           .catch((error: unknown) => {
-            if (!controller.signal.aborted) this.supervisor.post({
+            if (!controller.signal.aborted) this.postToRuntime(sessionId, {
               type: 'request.error',
               requestId: message.requestId,
               error: errorMessage(error),
             })
           })
           .finally(() => {
-            if (this.activeTools.get(message.requestId) === controller) this.activeTools.delete(message.requestId)
+            if (this.activeTools.get(message.requestId)?.controller === controller) {
+              this.activeTools.delete(message.requestId)
+            }
           })
         return
       }
       case 'tool.cancel':
-        this.activeTools.get(message.requestId)?.abort()
+        this.activeTools.get(message.requestId)?.controller.abort()
         return
       case 'request.ok':
       case 'request.error':
@@ -364,22 +415,51 @@ export class AgentService {
     })
   }
 
-  private handleWorkerStatus(status: WorkerSupervisorStatus): void {
-    if (status.state !== 'crashed') return
-    this.broker.abortAll()
-    for (const controller of this.activeTools.values()) controller.abort()
-    this.activeTools.clear()
-    this.promptProjections.clear()
-    for (const sessionId of this.openSessions.keys()) {
-      try {
+  private brokerFor(sessionId: string): ModelStreamBroker {
+    const existing = this.brokers.get(sessionId)
+    if (existing !== undefined) return existing
+    const broker = new ModelStreamBroker(this.models, (message) => {
+      this.postToRuntime(sessionId, message)
+    })
+    this.brokers.set(sessionId, broker)
+    return broker
+  }
+
+  private postToRuntime(sessionId: string, message: HostToWorkerMessage): void {
+    try {
+      this.runtime.post(sessionId, message)
+    } catch {
+      // The runtime may have exited between a Worker request and the Host reply.
+    }
+  }
+
+  private handleRuntimeExit(sessionId: string, code: number | null): void {
+    this.brokers.get(sessionId)?.abortAll()
+    this.brokers.delete(sessionId)
+    for (const [requestId, active] of this.activeTools) {
+      if (active.sessionId !== sessionId) continue
+      active.controller.abort()
+      this.activeTools.delete(requestId)
+    }
+    this.promptProjections.delete(sessionId)
+    this.openSessions.delete(sessionId)
+    try {
+      const session = this.sessions.getSession(sessionId)
+      if (session.status === 'running') {
         this.sessions.updateStatus(sessionId, 'failed')
         this.sessions.markResultUnread(sessionId)
-        this.emit({ type: 'session.updated', session: this.sessions.getSession(sessionId) })
-      } catch {
-        // The session may have been deleted while the Worker was running.
       }
+      this.emit({ type: 'session.updated', session: this.sessions.getSession(sessionId) })
+      this.emit({
+        type: 'run.status',
+        sessionId,
+        runId: `runtime-exit:${randomUUID()}`,
+        status: 'failed',
+        error: `Session runtime exited unexpectedly (${code ?? 'unknown'})`,
+      })
+    } catch {
+      // A Session may be deleted while its isolated runtime is exiting.
     }
-    this.openSessions.clear()
   }
 
   private finishCancelledStart(sessionId: string): void {

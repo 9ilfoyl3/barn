@@ -105,6 +105,7 @@ export function DiagnosticsSettings({ onClose, embedded = false }: { onClose?: (
               <dl className="diagnostics-grid">
                 <div><dt>{t('diagnostics.schema')}</dt><dd>{snapshot.schemaVersion}</dd></div>
                 <div><dt>{t('diagnostics.sessions')}</dt><dd>{snapshot.counts.sessions}</dd></div>
+                <div><dt>{t('diagnostics.sessionRuntimes')}</dt><dd>{snapshot.counts.sessionRuntimes}</dd></div>
                 <div><dt>{t('diagnostics.tasks')}</dt><dd>{snapshot.counts.tasks}</dd></div>
                 <div><dt>{t('diagnostics.approvals')}</dt><dd>{snapshot.counts.approvalsPending}</dd></div>
                 <div><dt>{t('diagnostics.actions')}</dt><dd>{snapshot.counts.actionsActive}</dd></div>

@@ -983,7 +983,10 @@ export interface DiagnosticsSnapshot {
     localSources: number
     connectors: number
     memoryEntries: number
+    sessionRuntimes: number
   }
+  /** Read-only runtime identity for local diagnostics; never process PIDs or env. */
+  sessionRuntimeDetails: SessionRuntimeSnapshot[]
   automationMode: 'observe' | 'active'
   browser: {
     open: boolean
@@ -1137,6 +1140,37 @@ export type SessionLiveEvent =
   | {
       type: 'session.updated'
       session: SessionSummary
+    }
+
+export type SessionRuntimeState =
+  | 'starting'
+  | 'ready'
+  | 'running'
+  | 'idle'
+  | 'closing'
+  | 'closed'
+  | 'crashed'
+
+/** Read-only runtime identity returned to the Host and diagnostics surfaces. */
+export interface SessionRuntimeSnapshot {
+  runtimeId: string
+  sessionId: string
+  state: SessionRuntimeState
+  startedAt: string
+  lastUsedAt: string
+  restartCount: number
+  lastError?: string
+}
+
+/** Host-internal runtime lifecycle events. UI never depends on process details. */
+export type SessionRuntimeLiveEvent =
+  | { type: 'runtime.updated'; runtime: SessionRuntimeSnapshot }
+  | {
+      type: 'runtime.exited'
+      runtimeId: string
+      sessionId: string
+      code: number | null
+      expected: boolean
     }
 
 export interface SessionPromptInput {

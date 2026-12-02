@@ -11,6 +11,8 @@ import {
 } from '../../shared/agent-protocol'
 
 export interface WorkerTransport {
+  readonly serviceName?: string
+  readonly runtimeId?: string
   postMessage(message: HostToWorkerMessage): void
   kill(): void
   onMessage(listener: (message: unknown) => void): () => void
@@ -58,12 +60,7 @@ export class WorkerSupervisor {
     this.stopping = false
     this.setStatus({ state: 'starting' })
 
-    const transport = this.options.createTransport()
-    this.transport = transport
-    transport.onMessage((message) => this.handleMessage(message))
-    transport.onExit((code) => this.handleExit(code))
-
-    await new Promise<void>((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.readyWaiter = undefined
         reject(new Error('Agent Worker did not become ready in time'))
@@ -71,6 +68,14 @@ export class WorkerSupervisor {
       this.readyWaiter = { resolve, reject, timer }
     })
 
+    const transport = this.options.createTransport()
+    this.transport = transport
+    // Attach listeners only after the readiness waiter exists. A paired or
+    // prewarmed transport may deliver `worker.ready` synchronously.
+    transport.onMessage((message) => this.handleMessage(message))
+    transport.onExit((code) => this.handleExit(code))
+
+    await ready
     await this.request({ type: 'worker.initialize' })
     this.setStatus({ state: 'ready' })
   }
@@ -85,6 +90,10 @@ export class WorkerSupervisor {
 
   async cancel(sessionId: string): Promise<void> {
     await this.request({ type: 'session.cancel', sessionId })
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    await this.request({ type: 'session.close', sessionId })
   }
 
   async request(message: HostRequestInput): Promise<unknown> {

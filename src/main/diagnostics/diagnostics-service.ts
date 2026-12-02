@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import type { DiagnosticsSnapshot, RuntimeCapabilities } from '../../shared/models'
+import type { DiagnosticsSnapshot, RuntimeCapabilities, SessionRuntimeSnapshot } from '../../shared/models'
 import type { SessionStore } from '../session/session-store'
 import type { LocalSourceService } from '../sources/local-source-service'
 import type { BrowserService } from '../browser/browser-service'
@@ -11,12 +11,14 @@ export class DiagnosticsService {
     private readonly stateDirectory: string,
     private readonly capabilities: () => RuntimeCapabilities,
     private readonly browser: () => Pick<BrowserService, 'getState'> | undefined,
+    private readonly runtimes: () => SessionRuntimeSnapshot[] = () => [],
   ) {}
 
   get(): DiagnosticsSnapshot {
     const capabilities = this.capabilities()
     const shell = capabilities.shell
     const browserState = this.browser()?.getState()
+    const sessionRuntimeDetails = this.runtimes()
     const snapshot: DiagnosticsSnapshot = {
       appVersion: app.getVersion(),
       platform: process.platform,
@@ -26,7 +28,12 @@ export class DiagnosticsService {
       schemaVersion: this.store.schemaVersion(),
       stateDirectory: this.stateDirectory,
       retentionDays: this.store.getRetentionDays(),
-      counts: { ...this.store.diagnosticsCounts(), memoryEntries: this.store.memories.activeCount() },
+      counts: {
+        ...this.store.diagnosticsCounts(),
+        memoryEntries: this.store.memories.activeCount(),
+        sessionRuntimes: sessionRuntimeDetails.length,
+      },
+      sessionRuntimeDetails,
       automationMode: this.sources.getAutomationSettings().mode,
       browser: {
         open: browserState?.open ?? false,

@@ -43,7 +43,8 @@ interface ActiveModelStream {
 }
 
 export class WorkerRuntime {
-  private readonly sessions = new Map<string, WorkerSession>()
+  private sessionId: string | undefined
+  private session: WorkerSession | undefined
   private readonly pendingHostRequests = new Map<string, PendingHostRequest>()
   private readonly modelStreams = new Map<string, ActiveModelStream>()
   private shutdown = false
@@ -84,6 +85,9 @@ export class WorkerRuntime {
       case 'session.cancel':
         this.cancel(message.requestId, message.sessionId)
         return
+      case 'session.close':
+        this.closeSession(message.requestId, message.sessionId)
+        return
       case 'request.ok':
         this.resolveHostRequest(message.requestId, message.result)
         return
@@ -113,8 +117,10 @@ export class WorkerRuntime {
 
   private openSession(requestId: string, seed: WorkerSessionSeed): void {
     try {
-      const existing = this.sessions.get(seed.sessionId)
-      if (existing?.running === true) throw new Error('Session is already running')
+      if (this.session?.running === true) throw new Error('Session is already running')
+      if (this.sessionId !== undefined && this.sessionId !== seed.sessionId) {
+        throw new Error(`Worker runtime already hosts Session ${this.sessionId}`)
+      }
       const session = new WorkerSession(
         seed,
         (toolName, args, signal) => this.executeTool(seed.sessionId, toolName, args, signal),
@@ -135,7 +141,8 @@ export class WorkerRuntime {
         }),
         (message) => this.appendMessage(seed.sessionId, message),
       )
-      this.sessions.set(seed.sessionId, session)
+      this.sessionId = seed.sessionId
+      this.session = session
       this.respondOk(requestId)
     } catch (error) {
       this.respondError(requestId, error)
@@ -143,7 +150,7 @@ export class WorkerRuntime {
   }
 
   private prompt(requestId: string, sessionId: string, text: string): void {
-    const session = this.sessions.get(sessionId)
+    const session = this.sessionFor(sessionId)
     if (session === undefined) {
       this.respondError(requestId, new Error(`Unknown session: ${sessionId}`))
       return
@@ -157,7 +164,7 @@ export class WorkerRuntime {
   }
 
   private cancel(requestId: string, sessionId: string): void {
-    const session = this.sessions.get(sessionId)
+    const session = this.sessionFor(sessionId)
     if (session === undefined) {
       this.respondError(requestId, new Error(`Unknown session: ${sessionId}`))
       return
@@ -166,9 +173,24 @@ export class WorkerRuntime {
     this.respondOk(requestId)
   }
 
+  private closeSession(requestId: string, sessionId: string): void {
+    const session = this.sessionFor(sessionId)
+    if (session === undefined) {
+      this.respondOk(requestId)
+      return
+    }
+    if (session.running) {
+      this.respondError(requestId, new Error('Session is already running'))
+      return
+    }
+    this.sessionId = undefined
+    this.session = undefined
+    this.respondOk(requestId)
+  }
+
   private stop(): void {
     this.shutdown = true
-    for (const session of this.sessions.values()) session.cancel()
+    this.session?.cancel()
     for (const active of this.modelStreams.values()) {
       active.stream.push({
         type: 'error',
@@ -181,6 +203,10 @@ export class WorkerRuntime {
       pending.reject(new Error('Agent Worker stopped'))
     }
     this.pendingHostRequests.clear()
+  }
+
+  private sessionFor(sessionId: string): WorkerSession | undefined {
+    return this.sessionId === sessionId ? this.session : undefined
   }
 
   private async executeTool(

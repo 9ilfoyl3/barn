@@ -14,9 +14,32 @@ import type { ShellService } from '../../src/main/sandbox/shell-service'
 import { AgentService } from '../../src/main/worker/agent-service'
 import type { WorkerTransport } from '../../src/main/worker/worker-supervisor'
 import { WorkerSupervisor } from '../../src/main/worker/worker-supervisor'
+import {
+  SessionRuntimeManager,
+  type SessionRuntimeSupervisor,
+} from '../../src/main/worker/session-runtime-manager'
 import { MemoryService } from '../../src/main/memory/memory-service'
 import { WorkerRuntime, type WorkerPort } from '../../src/worker/worker-runtime'
 import { ThreadService } from '../../src/main/threads/thread-service'
+
+function runtimeFor(
+  supervisor: Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>,
+): SessionRuntimeManager {
+  const normalized: SessionRuntimeSupervisor = {
+    start: () => supervisor.start?.() ?? Promise.resolve(),
+    openSession: (seed) => supervisor.openSession?.(seed) ?? Promise.resolve(),
+    prompt: (sessionId, text) => supervisor.prompt?.(sessionId, text) ?? Promise.resolve(),
+    cancel: (sessionId) => supervisor.cancel?.(sessionId) ?? Promise.resolve(),
+    closeSession: (sessionId) => supervisor.closeSession?.(sessionId) ?? Promise.resolve(),
+    post: (message) => supervisor.post?.(message),
+    stop: () => supervisor.stop?.() ?? Promise.resolve(),
+    onMessage: (listener) => supervisor.onMessage(listener),
+    onStatus: (listener) => supervisor.onStatus(listener),
+  }
+  return new SessionRuntimeManager({
+    createSupervisor: () => normalized,
+  })
+}
 
 class PairedHostTransport implements WorkerTransport {
   private messageListener: ((message: unknown) => void) | undefined
@@ -111,6 +134,85 @@ function fakeModels(): ModelService {
   } as unknown as ModelService
 }
 
+class RecordingSupervisor implements SessionRuntimeSupervisor {
+  readonly prompts: string[] = []
+  readonly cancels: string[] = []
+  readonly closes: string[] = []
+  private readonly messageListeners = new Set<(message: WorkerToHostMessage) => void>()
+  private readonly statusListeners = new Set<(status: import('../../src/main/worker/worker-supervisor').WorkerSupervisorStatus) => void>()
+
+  constructor(readonly runtimeId: string) {}
+
+  async start(): Promise<void> {
+    for (const listener of this.statusListeners) listener({ state: 'ready' })
+  }
+
+  async openSession(_seed: Parameters<SessionRuntimeSupervisor['openSession']>[0]): Promise<void> {}
+
+  async prompt(sessionId: string, text: string): Promise<void> {
+    this.prompts.push(`${sessionId}:${text}`)
+  }
+
+  async cancel(sessionId: string): Promise<void> {
+    this.cancels.push(sessionId)
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    this.closes.push(sessionId)
+  }
+
+  post(_message: HostToWorkerMessage): void {}
+
+  async stop(): Promise<void> {
+    for (const listener of this.statusListeners) listener({ state: 'stopped' })
+  }
+
+  onMessage(listener: (message: WorkerToHostMessage) => void): () => void {
+    this.messageListeners.add(listener)
+    return () => this.messageListeners.delete(listener)
+  }
+
+  onStatus(listener: (status: import('../../src/main/worker/worker-supervisor').WorkerSupervisorStatus) => void): () => void {
+    this.statusListeners.add(listener)
+    return () => this.statusListeners.delete(listener)
+  }
+
+  finish(sessionId: string): void {
+    for (const listener of this.messageListeners) listener({
+      type: 'run.status',
+      sessionId,
+      runId: `run-${sessionId}`,
+      status: 'idle',
+    })
+  }
+}
+
+async function routingHarness() {
+  const directory = await mkdtemp(join(tmpdir(), 'barn-agent-routing-'))
+  const workspace = join(directory, 'workspace')
+  const output = join(directory, 'output')
+  const temp = join(directory, 'temp')
+  await Promise.all([mkdir(workspace), mkdir(output), mkdir(temp)])
+  const sessions = new SessionStore(join(directory, 'sessions.db'), new AesGcmEventCipher(randomBytes(32)))
+  await sessions.initialize()
+  const supervisors: RecordingSupervisor[] = []
+  const runtime = new SessionRuntimeManager({
+    createSupervisor: (runtimeId) => {
+      const supervisor = new RecordingSupervisor(runtimeId)
+      supervisors.push(supervisor)
+      return supervisor
+    },
+  })
+  const tools = new ToolService({
+    workspaceRoot: workspace,
+    outputRoot: output,
+    privateTempRoot: temp,
+    shell: { run: vi.fn() } as unknown as ShellService,
+  })
+  const agent = new AgentService(runtime, fakeModels(), sessions, tools)
+  return { sessions, supervisors, runtime, agent }
+}
+
 describe('AgentService integration', () => {
   it('injects relevant cross-session memory into the next prompt', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'barn-agent-memory-'))
@@ -144,7 +246,7 @@ describe('AgentService integration', () => {
       shell: { run: vi.fn() } as unknown as ShellService,
       memory,
     })
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools, memory)
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools, memory)
 
     await agent.prompt(randomUUID(), 'Summarize this document', [], workspace)
 
@@ -182,7 +284,7 @@ describe('AgentService integration', () => {
       agentContext: () => '<available_skills>\n- Release notes (local:agents:release-notes)\n</available_skills>',
       getRevision: () => 'skills:1',
     }
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools, undefined, undefined, skills)
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools, undefined, undefined, skills)
 
     await agent.prompt(randomUUID(), 'Draft release notes')
 
@@ -228,7 +330,7 @@ describe('AgentService integration', () => {
       privateTempRoot: temp,
       shell: { run: vi.fn() } as unknown as ShellService,
     })
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools)
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools)
 
     await agent.prompt(child.id, 'What is the launch code?')
 
@@ -266,7 +368,7 @@ describe('AgentService integration', () => {
       privateTempRoot: temp,
       shell: { run: vi.fn() } as unknown as ShellService,
     })
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools)
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools)
     const statuses: string[] = []
     agent.onLiveEvent((event) => {
       if (event.type === 'run.status') statuses.push(event.status)
@@ -323,9 +425,9 @@ describe('AgentService integration', () => {
       privateTempRoot: temp,
       shell: { run: shellRun } as unknown as ShellService,
     })
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools)
-    expect(agent).toBeDefined()
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools)
     const sessionId = sessions.createSession('Tool cancellation', randomUUID()).id
+    await agent.reserveSession(sessionId)
 
     workerMessage?.({
       type: 'tool.execute',
@@ -368,7 +470,7 @@ describe('AgentService integration', () => {
       shell: { run: vi.fn() } as unknown as ShellService,
     })
     const threads = new ThreadService(sessions.threads)
-    const agent = new AgentService(supervisor, fakeModels(), sessions, tools, undefined, threads)
+    const agent = new AgentService(runtimeFor(supervisor as unknown as Partial<SessionRuntimeSupervisor> & Pick<SessionRuntimeSupervisor, 'onMessage' | 'onStatus'>), fakeModels(), sessions, tools, undefined, threads)
     const statuses: string[] = []
     const liveEvents: SessionLiveEvent[] = []
     agent.onLiveEvent((event) => {
@@ -404,5 +506,33 @@ describe('AgentService integration', () => {
 
     await agent.stop()
     sessions.close()
+  })
+
+  it('routes each Session to its own runtime and reuses it by Session identity', async () => {
+    const h = await routingHarness()
+    const sessionA = h.sessions.createSession('A').id
+    const sessionB = h.sessions.createSession('B').id
+
+    await h.agent.prompt(sessionA, 'First A')
+    await h.agent.prompt(sessionA, 'Second A')
+    await h.agent.prompt(sessionB, 'First B')
+    await h.agent.cancel(sessionA)
+
+    expect(h.supervisors).toHaveLength(2)
+    expect(h.supervisors[0]?.runtimeId).toBe(`runtime:${sessionA}`)
+    expect(h.supervisors[1]?.runtimeId).toBe(`runtime:${sessionB}`)
+    expect(h.supervisors[0]?.prompts).toHaveLength(2)
+    expect(h.supervisors[1]?.prompts).toHaveLength(1)
+    expect(h.supervisors[0]?.cancels).toEqual([sessionA])
+    expect(h.supervisors[1]?.cancels).toEqual([])
+
+    h.supervisors[0]?.finish(sessionA)
+    h.supervisors[1]?.finish(sessionB)
+    await h.agent.closeSession(sessionA)
+    expect(h.supervisors[0]?.closes).toEqual([sessionA])
+    expect(h.runtime.snapshot().map((runtime) => runtime.sessionId)).toEqual([sessionB])
+
+    await h.agent.stop()
+    h.sessions.close()
   })
 })
