@@ -30,6 +30,9 @@ export function seatbeltProfile(request: ShellRequest): string {
   const allowWrites = request.policy.writeRoots
     .map((root) => `  (subpath ${JSON.stringify(root)})`)
     .join('\n')
+  const allowReads = request.policy.readRoots
+    .map((root) => `  (subpath ${JSON.stringify(root)})`)
+    .join('\n')
   const denyPaths = request.policy.denyPaths
     .map((path) => `  (subpath ${JSON.stringify(path)})`)
     .join('\n')
@@ -41,6 +44,10 @@ export function seatbeltProfile(request: ShellRequest): string {
 (allow file-write*
   (literal "/dev/null")
 ${allowWrites}
+)
+(deny file-read* (subpath "/Users"))
+(allow file-read*
+${allowReads}
 )
 (deny file-read* file-write*
 ${denyPaths}

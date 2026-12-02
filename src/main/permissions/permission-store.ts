@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AesGcmEventCipher } from '../session/event-cipher'
 import type {
+  AccessMode,
   ApprovalRequest,
   ApprovalStatus,
   PermissionKind,
@@ -9,6 +10,7 @@ import type {
   PermissionPolicy,
   PermissionRequestInput,
 } from '../../shared/models'
+import { accessPolicyFor, DEFAULT_ACCESS_MODE, requireAccessMode } from '../access/access-mode'
 
 const MODES: readonly PermissionMode[] = ['allow', 'ask', 'deny']
 const KINDS: readonly PermissionKind[] = ['local-read', 'workspace-write', 'external-read', 'external-write', 'destructive']
@@ -30,13 +32,7 @@ interface ApprovalRow {
   resolved_at: string | null
 }
 
-export const DEFAULT_PERMISSION_POLICY: PermissionPolicy = {
-  localRead: 'allow',
-  workspaceWrite: 'allow',
-  externalRead: 'allow',
-  externalWrite: 'ask',
-  destructive: 'ask',
-}
+export const DEFAULT_PERMISSION_POLICY: PermissionPolicy = accessPolicyFor(DEFAULT_ACCESS_MODE)
 
 /** Persistent safety policy and approval requests, in the Desktop's encrypted-at-rest database. */
 export class PermissionStore {
@@ -53,7 +49,8 @@ export class PermissionStore {
         workspace_write TEXT NOT NULL,
         external_read TEXT NOT NULL DEFAULT 'allow',
         external_write TEXT NOT NULL,
-        destructive TEXT NOT NULL
+        destructive TEXT NOT NULL,
+        access_mode TEXT NOT NULL DEFAULT 'recommended'
       );
 
       CREATE TABLE IF NOT EXISTS approvals (
@@ -81,15 +78,41 @@ export class PermissionStore {
     this.ensurePolicyColumns()
     this.database.prepare(`
       INSERT OR IGNORE INTO permission_policy (
-        id, local_read, workspace_write, external_read, external_write, destructive
-      ) VALUES (1, ?, ?, ?, ?, ?)
+        id, local_read, workspace_write, external_read, external_write, destructive, access_mode
+      ) VALUES (1, ?, ?, ?, ?, ?, ?)
     `).run(
       DEFAULT_PERMISSION_POLICY.localRead,
       DEFAULT_PERMISSION_POLICY.workspaceWrite,
       DEFAULT_PERMISSION_POLICY.externalRead,
       DEFAULT_PERMISSION_POLICY.externalWrite,
       DEFAULT_PERMISSION_POLICY.destructive,
+      DEFAULT_ACCESS_MODE,
     )
+  }
+
+  getAccessMode(): AccessMode {
+    const row = this.database.prepare('SELECT access_mode FROM permission_policy WHERE id = 1').get() as {
+      access_mode: string
+    } | undefined
+    return row === undefined ? DEFAULT_ACCESS_MODE : requireAccessMode(row.access_mode)
+  }
+
+  setAccessMode(mode: AccessMode): AccessMode {
+    const validated = requireAccessMode(mode)
+    const policy = accessPolicyFor(validated)
+    this.database.prepare(`
+      UPDATE permission_policy
+      SET local_read = ?, workspace_write = ?, external_read = ?, external_write = ?, destructive = ?, access_mode = ?
+      WHERE id = 1
+    `).run(
+      policy.localRead,
+      policy.workspaceWrite,
+      policy.externalRead,
+      policy.externalWrite,
+      policy.destructive,
+      validated,
+    )
+    return validated
   }
 
   getPolicy(): PermissionPolicy {
@@ -123,9 +146,15 @@ export class PermissionStore {
     }
     this.database.prepare(`
       UPDATE permission_policy
-      SET local_read = ?, workspace_write = ?, external_write = ?, destructive = ?
+      SET local_read = ?, workspace_write = ?, external_read = ?, external_write = ?, destructive = ?
       WHERE id = 1
-    `).run(validated.localRead, validated.workspaceWrite, validated.externalWrite, validated.destructive)
+    `).run(
+      validated.localRead,
+      validated.workspaceWrite,
+      validated.externalRead,
+      validated.externalWrite,
+      validated.destructive,
+    )
     return validated
   }
 
@@ -223,6 +252,9 @@ export class PermissionStore {
     )
     if (!columns.has('external_read')) {
       this.database.exec("ALTER TABLE permission_policy ADD COLUMN external_read TEXT NOT NULL DEFAULT 'allow'")
+    }
+    if (!columns.has('access_mode')) {
+      this.database.exec("ALTER TABLE permission_policy ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'recommended'")
     }
   }
 

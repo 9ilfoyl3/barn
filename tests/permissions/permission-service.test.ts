@@ -59,6 +59,24 @@ describe('PermissionService', () => {
     h.sessions.close()
   })
 
+  it('applies access mode presets through the service', async () => {
+    const h = await harness()
+    expect(h.permissions.getAccessMode()).toBe('recommended')
+    expect(h.permissions.setAccessMode('full')).toBe('full')
+    expect(h.permissions.request({
+      kind: 'destructive',
+      title: 'Delete files',
+      summary: 'Delete the source files.',
+    })).toEqual({ decision: 'allowed' })
+    expect(h.permissions.setAccessMode('recommended')).toBe('recommended')
+    expect(h.permissions.request({
+      kind: 'destructive',
+      title: 'Delete files',
+      summary: 'Delete the source files.',
+    }).decision).toBe('approval_required')
+    h.sessions.close()
+  })
+
   it('records a decision without owning the Task lifecycle', async () => {
     const h = await harness()
     const approvedTask = h.tasks.create({ title: 'Approved task', origin: 'user', prompt: 'Continue.' })

@@ -10,8 +10,20 @@ import { randomBytes } from 'node:crypto'
 import type { SkillService } from '../../src/main/skills/skill-service'
 import type { ConnectorService } from '../../src/main/connectors/connector-service'
 import { BUILT_IN_CONNECTORS } from '../../src/main/connectors/catalog'
+import type { AccessMode, ApprovalRequest } from '../../src/shared/models'
+import { minimalPdf } from '../fixtures/pdf'
 
-async function createService(): Promise<{
+interface ServiceOptions {
+  accessRoots?: readonly string[]
+  getAccessMode?: () => AccessMode
+  getPermissions?: () => {
+    request: (input: unknown) => { decision: 'approval_required'; approval: ApprovalRequest }
+    waitForDecision: (approvalId: string) => Promise<'approved' | 'denied'>
+  }
+  shell?: ShellService
+}
+
+async function createService(options: ServiceOptions = {}): Promise<{
   service: ToolService
   workspace: string
   output: string
@@ -27,11 +39,28 @@ async function createService(): Promise<{
       workspaceRoot: workspace,
       outputRoot: output,
       privateTempRoot: temp,
-      shell: { run: vi.fn() } as unknown as ShellService,
+      ...(options.accessRoots === undefined ? {} : { accessRoots: options.accessRoots }),
+      ...(options.getAccessMode === undefined ? {} : { getAccessMode: options.getAccessMode }),
+      ...(options.getPermissions === undefined ? {} : { getPermissions: options.getPermissions }),
+      shell: options.shell ?? ({ run: vi.fn() } as unknown as ShellService),
     }),
     workspace,
     output,
     temp,
+  }
+}
+
+function approvalRequired(id = '00000000-0000-4000-8000-000000000001') {
+  return {
+    decision: 'approval_required' as const,
+    approval: {
+      id,
+      kind: 'destructive' as const,
+      title: 'Approve action',
+      summary: 'Approve the requested action.',
+      status: 'pending' as const,
+      createdAt: '2026-12-02T00:00:00.000Z',
+    },
   }
 }
 
@@ -369,6 +398,120 @@ describe('ToolService', () => {
       content: [{ type: 'text', text: 'src/app.ts' }],
       details: { matches: 1 },
     })
+  })
+
+  it('extracts document text from text files and PDFs', async () => {
+    const { service, workspace } = await createService()
+    await writeFile(join(workspace, 'notes.md'), '# Notes\n劳动合同\n')
+    await writeFile(join(workspace, 'contract.pdf'), minimalPdf('Labor Contract'))
+
+    const text = await service.execute('read_document_text', { path: 'notes.md' })
+    expect(text.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('劳动合同') })
+
+    const pdf = await service.execute('read_document_text', { path: 'contract.pdf' })
+    expect(pdf).toMatchObject({
+      content: [{ type: 'text', text: expect.stringContaining('Labor Contract') }],
+      details: { kind: 'pdf', hasText: true, pages: 1 },
+    })
+  })
+
+  it('returns multiple images for multimodal inspection', async () => {
+    const { service, workspace } = await createService()
+    await writeFile(join(workspace, 'a.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    await writeFile(join(workspace, 'b.jpg'), Buffer.from([0xff, 0xd8, 0xff]))
+
+    const result = await service.execute('view_images', { paths: ['a.png', 'b.jpg'] })
+
+    expect(result.content).toHaveLength(2)
+    expect(result.content).toMatchObject([
+      { type: 'image', mimeType: 'image/png' },
+      { type: 'image', mimeType: 'image/jpeg' },
+    ])
+    expect(result.details).toMatchObject({ count: 2 })
+  })
+
+  it('renders PDF pages for multimodal inspection', async () => {
+    const { service, workspace } = await createService()
+    await writeFile(join(workspace, 'contract.pdf'), minimalPdf('Labor Contract'))
+
+    const result = await service.execute('view_document_pages', { path: 'contract.pdf', pages: [1] })
+
+    expect(result.content).toHaveLength(1)
+    expect(result.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
+    expect(result.details).toMatchObject({ pages: [1], totalPages: 1 })
+  })
+
+  it('reads and writes files in the user file roots', async () => {
+    const userRoot = await mkdtemp(join(tmpdir(), 'barn-tools-user-root-'))
+    const contract = join(userRoot, '劳动合同.txt')
+    await writeFile(contract, '劳动合同 甲方 乙方\n')
+    const { service } = await createService({ accessRoots: [userRoot] })
+
+    const read = await service.execute('read_file', { path: contract })
+    expect(read.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('劳动合同 甲方 乙方') })
+
+    const write = await service.execute('write_file', {
+      path: join(userRoot, '整理后', '副本.txt'),
+      content: 'ok\n',
+    })
+    expect(write).toMatchObject({
+      content: [{ type: 'text', text: expect.stringContaining('Successfully wrote') }],
+      details: { created: true },
+    })
+  })
+
+  it('asks before overwriting an existing file in recommended mode', async () => {
+    const userRoot = await mkdtemp(join(tmpdir(), 'barn-tools-overwrite-'))
+    const target = join(userRoot, 'report.txt')
+    await writeFile(target, 'old\n')
+    const request = vi.fn(() => approvalRequired())
+    const waitForDecision = vi.fn(async () => 'denied' as const)
+    const { service } = await createService({
+      accessRoots: [userRoot],
+      getPermissions: () => ({ request, waitForDecision }),
+    })
+
+    const result = await service.execute('write_file', { path: target, content: 'new\n' })
+
+    expect(result).toMatchObject({ isError: true })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'destructive' }))
+    expect(waitForDecision).toHaveBeenCalled()
+    expect(await readFile(target, 'utf8')).toBe('old\n')
+  })
+
+  it('does not ask before overwriting in full access mode', async () => {
+    const userRoot = await mkdtemp(join(tmpdir(), 'barn-tools-full-access-'))
+    const target = join(userRoot, 'report.txt')
+    await writeFile(target, 'old\n')
+    const request = vi.fn(() => approvalRequired())
+    const waitForDecision = vi.fn(async () => 'approved' as const)
+    const { service } = await createService({
+      accessRoots: [userRoot],
+      getAccessMode: () => 'full',
+      getPermissions: () => ({ request, waitForDecision }),
+    })
+
+    const result = await service.execute('write_file', { path: target, content: 'new\n' })
+
+    expect(result).toMatchObject({ details: { created: false } })
+    expect(request).not.toHaveBeenCalled()
+    expect(await readFile(target, 'utf8')).toBe('new\n')
+  })
+
+  it('asks before a destructive shell command in recommended mode', async () => {
+    const run = vi.fn()
+    const request = vi.fn(() => approvalRequired())
+    const waitForDecision = vi.fn(async () => 'denied' as const)
+    const { service } = await createService({
+      getPermissions: () => ({ request, waitForDecision }),
+      shell: { run } as unknown as ShellService,
+    })
+
+    const result = await service.execute('shell', { command: 'rm -rf notes.txt' })
+
+    expect(result).toMatchObject({ isError: true })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'destructive' }))
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('writes new text files inside the managed workspace and creates parents', async () => {

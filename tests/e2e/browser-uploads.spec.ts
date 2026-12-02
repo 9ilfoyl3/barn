@@ -58,6 +58,9 @@ test('uploads an authorized workspace file into a real file input', async () => 
     const composer = page.getByLabel('Message Barn')
     await composer.fill('Upload report.txt to the local page.')
     await composer.press('Enter')
+    const uploadApproval = page.locator('.conversation-approval-dock .task-approval-card')
+    await expect(uploadApproval).toBeVisible({ timeout: 15_000 })
+    await uploadApproval.getByRole('button', { name: 'Approve', exact: true }).click()
     await expect.poll(async () => page.evaluate(async () => (await window.barn.tasks.list())[0]?.status), { timeout: 20_000 }).toBe('completed')
     await expect.poll(async () => page.evaluate(() => window.barn.browser.getState())).toMatchObject({
       open: false,

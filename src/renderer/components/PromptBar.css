@@ -35,9 +35,77 @@
 }
 
 .prompt-bar__menu[data-kind='model'] {
-  right: auto;
+  right: 0;
+  left: auto;
   width: min(320px, calc(100vw - 24px));
+  transform-origin: bottom right;
+}
+
+.prompt-bar__menu[data-kind='access'] {
+  right: auto;
+  left: 32px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 8px;
   transform-origin: bottom left;
+}
+
+.prompt-bar__access-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px 8px;
+  color: var(--pb-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.prompt-bar__access-scope {
+  color: color-mix(in srgb, var(--pb-muted) 72%, transparent);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.prompt-bar__menu[data-kind='access'] .prompt-bar__access-row {
+  align-items: flex-start;
+  height: auto;
+  min-height: 62px;
+  padding: 9px 8px;
+}
+
+.prompt-bar__menu[data-kind='access'] .prompt-bar__row-icon {
+  padding-top: 2px;
+}
+
+.prompt-bar__access-copy {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.prompt-bar__menu[data-kind='access'] .prompt-bar__row-name {
+  flex: none;
+  font-size: 13px;
+}
+
+.prompt-bar__menu[data-kind='access'] .prompt-bar__row-desc {
+  flex: none;
+  overflow: visible;
+  color: var(--pb-muted);
+  line-height: 17px;
+  white-space: normal;
+}
+
+.prompt-bar__menu[data-kind='access'] .prompt-bar__row-check {
+  margin-top: 2px;
+}
+
+.prompt-bar__access-row[data-warning] .prompt-bar__row-icon,
+.prompt-bar__access-row[data-warning] .prompt-bar__row-name {
+  color: #f59e0b;
 }
 
 @keyframes prompt-bar-pop {
@@ -359,11 +427,27 @@
   color: var(--pb-spark);
 }
 
+.prompt-bar__access {
+  max-width: 168px;
+}
+
+.prompt-bar__access span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.prompt-bar__access[data-full] {
+  color: #f59e0b;
+}
+
 .prompt-bar__menu[data-kind='effort'] {
-  right: auto;
+  right: 0;
+  left: auto;
   width: 248px;
   padding: 12px 14px 14px;
-  transform-origin: bottom left;
+  transform-origin: bottom right;
 }
 
 .prompt-bar__effort-head {
@@ -598,4 +682,15 @@
 .barn-prompt-bar .prompt-bar__pick:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+@media (max-width: 520px) {
+  .prompt-bar__menu[data-kind='access'] {
+    left: 0;
+    width: 100%;
+  }
+
+  .prompt-bar__access {
+    max-width: 120px;
+  }
 }

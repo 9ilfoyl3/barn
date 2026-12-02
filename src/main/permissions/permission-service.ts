@@ -1,4 +1,5 @@
 import type {
+  AccessMode,
   ApprovalRequest,
   PermissionOutcome,
   PermissionPolicy,
@@ -16,18 +17,31 @@ export interface ApprovalResolution {
 export class PermissionService {
   private readonly resolutionListeners = new Set<(resolution: ApprovalResolution) => void>()
   private readonly changeListeners = new Set<(approval: ApprovalRequest) => void>()
+  private readonly policyListeners = new Set<() => void>()
 
   constructor(
     private readonly store: PermissionStore,
     private readonly tasks: Pick<TaskService, 'requestApproval'>,
   ) {}
 
+  getAccessMode(): AccessMode {
+    return this.store.getAccessMode()
+  }
+
+  setAccessMode(mode: AccessMode): AccessMode {
+    const applied = this.store.setAccessMode(mode)
+    this.emitPolicyChange()
+    return applied
+  }
+
   getPolicy(): PermissionPolicy {
     return this.store.getPolicy()
   }
 
   setPolicy(policy: PermissionPolicy): PermissionPolicy {
-    return this.store.setPolicy(policy)
+    const applied = this.store.setPolicy(policy)
+    this.emitPolicyChange()
+    return applied
   }
 
   request(input: PermissionRequestInput): PermissionOutcome {
@@ -70,6 +84,11 @@ export class PermissionService {
     return () => this.changeListeners.delete(listener)
   }
 
+  onPolicyChange(listener: () => void): () => void {
+    this.policyListeners.add(listener)
+    return () => this.policyListeners.delete(listener)
+  }
+
   waitForDecision(
     approvalId: string,
     signal?: AbortSignal,
@@ -105,6 +124,10 @@ export class PermissionService {
 
   private emitChange(approval: ApprovalRequest): void {
     for (const listener of this.changeListeners) listener(approval)
+  }
+
+  private emitPolicyChange(): void {
+    for (const listener of this.policyListeners) listener()
   }
 }
 

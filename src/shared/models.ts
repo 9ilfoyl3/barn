@@ -1006,6 +1006,7 @@ export interface DiagnosticsBridge {
   runMaintenance(): Promise<{ cutoff: string; actionEvents: number; sourceEvents: number; approvals: number }>
 }
 
+export type AccessMode = 'recommended' | 'full'
 export type PermissionKind = 'local-read' | 'workspace-write' | 'external-read' | 'external-write' | 'destructive'
 export type PermissionMode = 'allow' | 'ask' | 'deny'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied'
@@ -1044,6 +1045,8 @@ export type PermissionOutcome =
   | { decision: 'approval_required'; approval: ApprovalRequest }
 
 export interface PermissionBridge {
+  getAccessMode(): Promise<AccessMode>
+  setAccessMode(mode: AccessMode): Promise<AccessMode>
   getPolicy(): Promise<PermissionPolicy>
   setPolicy(policy: PermissionPolicy): Promise<PermissionPolicy>
   request(input: PermissionRequestInput): Promise<PermissionOutcome>

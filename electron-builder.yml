@@ -7,6 +7,10 @@ files:
   - out/**/*
   - resources/**/*
   - package.json
+  - "!resources/rg/**"
+extraResources:
+  - from: resources/rg
+    to: rg
 mac:
   category: public.app-category.business
   icon: build/icon.png
@@ -29,3 +33,5 @@ nsis:
   allowToChangeInstallationDirectory: true
 asarUnpack:
   - "**/node_modules/node-pty/**"
+  - "**/node_modules/@napi-rs/canvas/**"
+  - "**/node_modules/@napi-rs/canvas-*/**"

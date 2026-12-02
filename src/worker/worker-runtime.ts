@@ -476,7 +476,7 @@ function createTools(
     }),
   ])
   const tools: AgentTool[] = [
-    tool('read_file', 'Read File', 'Read a UTF-8 text file with line numbers. For binary files, use shell or view_image.', Type.Object({
+    tool('read_file', 'Read File', 'Read a UTF-8 text file with line numbers. For Office and PDF files, use read_document_text; for images use view_images.', Type.Object({
       path: Type.String({ description: 'Path relative to the managed workspace or an absolute path inside it' }),
       startLine: Type.Optional(Type.Integer({ minimum: 1 })),
       lineCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 5_000 })),
@@ -497,13 +497,13 @@ function createTools(
       depth: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
       maxEntries: Type.Optional(Type.Integer({ minimum: 1, maximum: 2_000 })),
     }), executeTool),
-    tool('find_files', 'Find Files', 'Find files by glob pattern. Respects the workspace root .gitignore and skips generated or sensitive directories.', Type.Object({
+    tool('find_files', 'Find Files', 'Find files by glob pattern in the authorized file scope. Respects the root .gitignore and skips generated or sensitive directories.', Type.Object({
       path: Type.Optional(Type.String()),
       pattern: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
       includeDirectories: Type.Optional(Type.Boolean()),
       maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000 })),
     }), executeTool),
-    tool('search_files', 'Search Files', 'Search UTF-8 text file contents by literal string or regular expression. Supports glob filters, context lines, case folding, and bounded results.', Type.Object({
+    tool('search_files', 'Search Files', 'Search UTF-8 file contents in the authorized scope by literal string or regular expression. Supports glob filters, context lines, case folding, and bounded results.', Type.Object({
       path: Type.Optional(Type.String()),
       query: Type.String({ minLength: 1, maxLength: 500 }),
       literal: Type.Optional(Type.Boolean()),
@@ -573,9 +573,23 @@ function createTools(
     arguments: Type.Record(Type.String(), Type.Unknown()),
   }), executeTool))
 
+  tools.push(tool('read_document_text', 'Read Document Text', 'Extract text from PDF, DOCX, PPTX, XLSX, or text files. Image-only PDFs return no text so they can be inspected visually.', Type.Object({
+    path: Type.String({ minLength: 1, maxLength: 4_000 }),
+    maxChars: Type.Optional(Type.Integer({ minimum: 1, maximum: 500_000 })),
+  }), executeTool))
+
   if (supportsImages) {
     tools.push(tool('view_image', 'View Image', 'Attach a local PNG, JPEG, WebP, or GIF image to the conversation.', Type.Object({
       path: Type.String({ minLength: 1 }),
+    }), executeTool))
+    tools.push(tool('view_images', 'View Images', 'Attach up to six local images for multimodal inspection.', Type.Object({
+      paths: Type.Array(Type.String({ minLength: 1, maxLength: 4_000 }), { minItems: 1, maxItems: 6 }),
+    }), executeTool))
+    tools.push(tool('view_document_pages', 'View Document Pages', 'Render selected PDF pages as images for multimodal inspection. Use for scanned or image-only PDFs; this is not OCR.', Type.Object({
+      path: Type.String({ minLength: 1, maxLength: 4_000 }),
+      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 12 })),
+      maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+      maxDimension: Type.Optional(Type.Integer({ minimum: 256, maximum: 4_096 })),
     }), executeTool))
   }
 

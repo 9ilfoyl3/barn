@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { ToolExecutionResult } from '../../shared/agent-protocol'
@@ -89,6 +90,7 @@ export interface BrowserToolServiceOptions {
   workspaceRoot: string
   outputRoot: string
   privateTempRoot: string
+  getAccessRoots?: () => readonly string[]
   getPermissions: () => Pick<PermissionService, 'request' | 'waitForDecision'> | undefined
 }
 
@@ -200,6 +202,21 @@ export class BrowserToolService {
         case 'browser_upload': {
           const input = uploadInput.parse(rawArgs)
           const filePath = await this.resolveUploadPath(input.path, context.workingDirectory)
+          const current = browser.getState()
+          const permissions = this.options.getPermissions()
+          if (permissions === undefined) throw new Error('Browser upload approvals are unavailable')
+          const outcome = permissions.request({
+            kind: 'external-write',
+            title: 'Approve file upload',
+            summary: `Upload ${filePath} to ${current.title || current.url}`,
+            details: `File: ${filePath}\nPage: ${current.url}`,
+            ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+          })
+          if (outcome.decision === 'denied') return errorResult(outcome.reason)
+          if (outcome.decision === 'approval_required') {
+            const decision = await permissions.waitForDecision(outcome.approval.id, signal)
+            if (decision === 'denied') return errorResult('The file upload was denied.')
+          }
           const result = await browser.setFileInput(input.ref, filePath)
           await new Promise<void>((finish) => setTimeout(finish, 160))
           return {
@@ -228,18 +245,24 @@ export class BrowserToolService {
 
   private async resolveUploadPath(input: string, workingDirectory: string | undefined): Promise<string> {
     const defaultRoot = workingDirectory ?? this.options.workspaceRoot
-    const candidate = isAbsolute(input) ? input : resolve(defaultRoot, input)
+    const expanded = input === '~'
+      ? homedir()
+      : input.startsWith('~/') || input.startsWith('~\\')
+        ? resolve(homedir(), input.slice(2))
+        : input
+    const candidate = isAbsolute(expanded) ? expanded : resolve(defaultRoot, expanded)
     const canonical = await realpath(candidate)
     if (!(await stat(canonical)).isFile()) throw new Error(`Not a file: ${input}`)
     if (isDeniedPath(canonical)) throw new Error('Access to this file is denied')
+    const accessRoots = (this.options.getAccessRoots?.() ?? []).map((root) => resolve(root))
     const roots = workingDirectory === undefined
-      ? this.defaultRoots
-      : [await realpath(workingDirectory), ...this.defaultRoots]
+      ? [...this.defaultRoots, ...accessRoots]
+      : [await realpath(workingDirectory), ...this.defaultRoots, ...accessRoots]
     const allowed = roots.some((root) => {
       const rel = relative(root, canonical)
       return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
     })
-    if (!allowed) throw new Error('File is outside the authorized workspace')
+    if (!allowed) throw new Error('File is outside the authorized file scope')
     return canonical
   }
 

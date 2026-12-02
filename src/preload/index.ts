@@ -25,6 +25,7 @@ import type {
   CreateTaskInput,
   TaskStatusUpdate,
   TaskLiveEvent,
+  AccessMode,
   ApprovalBridge,
   PermissionBridge,
   PermissionPolicy,
@@ -212,6 +213,8 @@ const dingtalk: DingTalkBridge = {
 }
 
 const permissions: PermissionBridge = {
+  getAccessMode: () => ipcRenderer.invoke('permissions:get-access-mode'),
+  setAccessMode: (mode: AccessMode) => ipcRenderer.invoke('permissions:set-access-mode', mode),
   getPolicy: () => ipcRenderer.invoke('permissions:get-policy'),
   setPolicy: (policy: PermissionPolicy) => ipcRenderer.invoke('permissions:set-policy', policy),
   request: (input: PermissionRequestInput) => ipcRenderer.invoke('permissions:request', input),

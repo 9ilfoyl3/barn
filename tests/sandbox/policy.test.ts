@@ -20,6 +20,22 @@ describe('sandbox policy', () => {
     expect(policy.denyPaths).toContain(join(homedir(), '.ssh'))
   })
 
+  it('adds authorized user-file roots to reads and writes', () => {
+    const workspaceRoot = resolve('work', 'workspace')
+    const outputRoot = resolve('work', 'output')
+    const userRoot = resolve('Users', 'example', 'Desktop')
+    const policy = resolveSandboxPolicy({
+      mode: 'workspace-write',
+      workspaceRoot,
+      outputRoot,
+      privateTempRoot: resolve('tmp', 'barn-private'),
+      additionalReadRoots: [userRoot],
+      additionalWriteRoots: [userRoot],
+    })
+    expect(policy.readRoots).toContain(userRoot)
+    expect(policy.writeRoots).toContain(userRoot)
+  })
+
   it('scrubs ambient credentials and redirects temp', () => {
     const environment = scrubbedShellEnvironment({
       PATH: '/usr/bin:/bin',
