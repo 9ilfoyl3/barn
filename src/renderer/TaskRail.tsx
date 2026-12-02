@@ -1,16 +1,18 @@
-import { Bookmark, CircleX, ListTodo, LoaderCircle } from 'lucide-react'
+import { Bookmark, ListTodo } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Task, TaskStatus } from '../shared/models'
+import type { Task, TaskProgressSnapshot, TaskStatus } from '../shared/models'
 import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
 import { PopList, PopListItem } from './components/PopList'
+import { taskProgressLabel } from './task-progress'
 
 export type TaskRailFilter = 'active' | 'review' | 'completed' | 'cancelled'
 
 export interface TaskRailProps {
   tasks: Task[]
+  progressByTask?: Record<string, TaskProgressSnapshot | undefined>
   onOpenTask: (task: Task) => void
   onOpenTasks: () => void
 }
@@ -38,7 +40,7 @@ export function defaultTaskRailFilter(tasks: Task[]): TaskRailFilter {
   return 'active'
 }
 
-export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
+export function TaskRail({ tasks, progressByTask, onOpenTask, onOpenTasks }: TaskRailProps) {
   const { t, i18n } = useTranslation()
   const [filter, setFilter] = useState<TaskRailFilter>(() => defaultTaskRailFilter(tasks))
   const filterTouched = useRef(false)
@@ -102,6 +104,7 @@ export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
               <PopList scrollRoot={scrollRef}>
                 {visibleTasks.map((task, index) => {
                   const statusLabel = taskStatusLabel(task, t)
+                  const progressLabel = taskProgressLabel(t, progressByTask?.[task.id])
                   return (
                     <PopListItem
                       enterFrom={index === 0 ? 'above' : 'below'}
@@ -144,7 +147,7 @@ export function TaskRail({ tasks, onOpenTask, onOpenTasks }: TaskRailProps) {
                           <span className="task-rail-updated">
                             {t('secretary.updatedAt', { date: formatTaskDate(task.updatedAt, locale) })}
                           </span>
-                          <span className="visually-hidden">{statusLabel}</span>
+                          <span className="task-rail-progress">{progressLabel ?? statusLabel}</span>
                         </span>
                       </Card>
                     </PopListItem>
@@ -211,17 +214,17 @@ function taskStatusLabel(
 
 function TaskStatusIcon({ status }: { status: Task['status'] }) {
   if (status === 'running') return <AnimatedStatusIcon name="loading" size={16} />
-  if (status === 'queued') return <LoaderCircle className="task-rail-spinner" size={16} />
+  if (status === 'queued') return <AnimatedStatusIcon name="clock" size={16} active />
   if (status === 'completed') return <AnimatedStatusIcon name="checkCircle" size={16} active />
-  if (status === 'failed' || status === 'cancelled') return <CircleX size={16} />
+  if (status === 'failed' || status === 'cancelled') return <AnimatedStatusIcon name="alertCircle" size={16} active />
   return <ReviewStatusIcon size={16} />
 }
 
 function TaskFilterIcon({ filter, active }: { filter: TaskRailFilter; active: boolean }) {
-  if (filter === 'active') return <LoaderCircle className="task-rail-spinner" size={14} aria-hidden="true" />
+  if (filter === 'active') return <AnimatedStatusIcon name="activity" size={14} active={active} />
   if (filter === 'review') return <ReviewStatusIcon size={14} />
   if (filter === 'completed') return <AnimatedStatusIcon name="checkCircle" size={14} active={active} />
-  return <CircleX size={14} aria-hidden="true" />
+  return <AnimatedStatusIcon name="alertCircle" size={14} active={active} />
 }
 
 function ReviewStatusIcon({ size }: { size: number }) {

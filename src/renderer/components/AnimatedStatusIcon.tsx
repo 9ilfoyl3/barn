@@ -2,9 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import UseAnimations, { type Interaction } from 'react-useanimations'
 import check from 'react-useanimations/lib/check'
 import checkCircle from 'react-useanimations/lib/checkCircle'
+import clock from 'react-useanimations/lib/clock'
+import alertCircle from 'react-useanimations/lib/alertCircle'
+import activity from 'react-useanimations/lib/activity'
 import loading from 'react-useanimations/lib/loading'
 
-export type AnimatedStatusIconName = 'check' | 'checkCircle' | 'loading'
+export type AnimatedStatusIconName = 'check' | 'checkCircle' | 'loading' | 'clock' | 'alertCircle' | 'activity'
 
 export interface AnimatedStatusIconProps {
   name: AnimatedStatusIconName
@@ -16,7 +19,8 @@ export interface AnimatedStatusIconProps {
   speed?: number
 }
 
-const ANIMATIONS = { check, checkCircle, loading } as const
+const ANIMATIONS = { check, checkCircle, loading, clock, alertCircle, activity } as const
+const LOOPING_ICONS = new Set<AnimatedStatusIconName>(['loading', 'activity'])
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 interface AnimationTiming {
@@ -25,7 +29,7 @@ interface AnimationTiming {
   op: number
 }
 
-export function animatedStatusIconDurationMs(name: Exclude<AnimatedStatusIconName, 'loading'>): number {
+export function animatedStatusIconDurationMs(name: Exclude<AnimatedStatusIconName, 'loading' | 'activity'>): number {
   const timing = ANIMATIONS[name].animationData as AnimationTiming
   return Math.ceil(((timing.op - timing.ip) / timing.fr) * 1000)
 }
@@ -83,7 +87,7 @@ export function AnimatedStatusIcon({
 
   const interactionProps = resolvedInteraction === undefined ? {} : { interaction: resolvedInteraction }
   const activeProps = resolvedActive === undefined ? {} : { active: resolvedActive }
-  const playbackProps = name === 'loading'
+  const playbackProps = LOOPING_ICONS.has(name)
     ? { autoplay: !reducedMotion, loop: !reducedMotion }
     : {}
 
