@@ -19,6 +19,7 @@ describe('PermissionStore', () => {
     const directory = await mkdtemp(join(tmpdir(), 'barn-permission-store-'))
     const store = await openStore(directory)
     expect(store.permissions.getPolicy()).toEqual(DEFAULT_PERMISSION_POLICY)
+    expect(store.permissions.getAccessMode()).toBe('recommended')
 
     store.permissions.setPolicy({
       localRead: 'allow',
@@ -40,7 +41,28 @@ describe('PermissionStore', () => {
     reopened.close()
   })
 
-  it('migrates the legacy policy table with external-read enabled', async () => {
+  it('persists access mode presets and applies their approval policy', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'barn-permission-store-'))
+    const store = await openStore(directory)
+
+    expect(store.permissions.setAccessMode('full')).toBe('full')
+    store.close()
+
+    const reopened = await openStore(directory)
+    expect(reopened.permissions.getAccessMode()).toBe('full')
+    expect(reopened.permissions.getPolicy()).toMatchObject({
+      externalWrite: 'allow',
+      destructive: 'allow',
+    })
+    reopened.permissions.setAccessMode('recommended')
+    expect(reopened.permissions.getPolicy()).toMatchObject({
+      externalWrite: 'ask',
+      destructive: 'ask',
+    })
+    reopened.close()
+  })
+
+  it('migrates the legacy policy table with external-read and access mode defaults', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'barn-permission-store-'))
     const path = join(directory, 'sessions.db')
     const raw = new DatabaseSync(path)
@@ -62,6 +84,7 @@ describe('PermissionStore', () => {
     const store = new SessionStore(path, new AesGcmEventCipher(randomBytes(32)))
     await store.initialize()
     expect(store.permissions.getPolicy().externalRead).toBe('allow')
+    expect(store.permissions.getAccessMode()).toBe('recommended')
     store.close()
   })
 

@@ -1,8 +1,10 @@
 import { isUtf8 } from 'node:buffer'
 import { realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
+import type { AccessMode } from '../../shared/models'
 import type { ToolExecutionResult } from '../../shared/agent-protocol'
 import type { RouterToolDescriptor } from '../../shared/router-tools'
 import type { ShellService } from '../sandbox/shell-service'
@@ -23,6 +25,10 @@ import type { ConnectorService } from '../connectors/connector-service'
 import type { ConnectorSourceService } from '../sources/connector-source-service'
 import type { SkillService } from '../skills/skill-service'
 import type { SessionStore } from '../session/session-store'
+import type { PermissionService } from '../permissions/permission-service'
+import type { SearchBackend } from '../search/ripgrep'
+import { extractDocumentText, MAX_DOCUMENT_TEXT_CHARS } from '../documents/document-text'
+import { renderPdfPages } from '../documents/document-pages'
 import {
   memoryForgetInput,
   memorySaveInput,
@@ -44,6 +50,22 @@ const readFileInput = z.object({
 
 const viewImageInput = z.object({
   path: z.string().min(1),
+})
+
+const viewImagesInput = z.object({
+  paths: z.array(z.string().min(1).max(4_000)).min(1).max(6),
+})
+
+const readDocumentTextInput = z.object({
+  path: z.string().min(1).max(4_000),
+  maxChars: z.number().int().min(1).max(500_000).optional(),
+})
+
+const viewDocumentPagesInput = z.object({
+  path: z.string().min(1).max(4_000),
+  pages: z.array(z.number().int().positive()).max(12).optional(),
+  maxPages: z.number().int().min(1).max(8).optional(),
+  maxDimension: z.number().int().min(256).max(4_096).optional(),
 })
 
 const sessionHistoryInput = z.object({
@@ -96,6 +118,9 @@ const TOOL_INPUTS = {
   search_files: searchFilesInput,
   find_files: findFilesInput,
   view_image: viewImageInput,
+  view_images: viewImagesInput,
+  read_document_text: readDocumentTextInput,
+  view_document_pages: viewDocumentPagesInput,
   shell: shellInput,
   memory_search: memorySearchInput,
   memory_save: memorySaveInput,
@@ -120,6 +145,9 @@ const ROUTER_DIRECT_TOOLS = [
   'search_files',
   'find_files',
   'view_image',
+  'view_images',
+  'read_document_text',
+  'view_document_pages',
   'memory_search',
   'memory_save',
   'memory_update',
@@ -135,13 +163,16 @@ const ROUTER_DIRECT_TOOLS = [
 ] as const satisfies readonly (keyof typeof TOOL_INPUTS)[]
 
 const ROUTER_TOOL_DESCRIPTIONS: Record<(typeof ROUTER_DIRECT_TOOLS)[number], string> = {
-  read_file: 'Read a UTF-8 text file inside the managed workspace, optionally by line range.',
-  write_file: 'Create or completely overwrite a UTF-8 text file inside the managed workspace.',
-  edit_file: 'Apply exact text replacements to an existing UTF-8 workspace file. Read it first.',
-  list_dir: 'List files and folders in the managed workspace with bounded depth and entries.',
-  search_files: 'Search UTF-8 workspace file contents by literal string or regular expression.',
-  find_files: 'Find workspace files by glob pattern, respecting ignores and sensitive paths.',
-  view_image: 'Attach a local PNG, JPEG, WebP, or GIF image from the managed workspace.',
+  read_file: 'Read a UTF-8 text file inside the authorized file scope, optionally by line range.',
+  write_file: 'Create or completely overwrite a UTF-8 text file inside the authorized file scope.',
+  edit_file: 'Apply exact text replacements to an existing UTF-8 file in the authorized scope. Read it first.',
+  list_dir: 'List files and folders in the authorized file scope with bounded depth and entries.',
+  search_files: 'Search UTF-8 file contents in the authorized scope by literal string or regular expression.',
+  find_files: 'Find files by glob pattern in the authorized scope, respecting ignores and sensitive paths.',
+  view_image: 'Attach a local PNG, JPEG, WebP, or GIF image from the authorized file scope.',
+  view_images: 'Attach up to six local images from the authorized file scope for multimodal inspection.',
+  read_document_text: 'Extract text from a PDF, DOCX, PPTX, XLSX, or text file in the authorized file scope. Image-only PDFs return no text.',
+  view_document_pages: 'Render selected PDF pages as images for a multimodal model. Use for scanned or image-only documents; this is not OCR.',
   memory_search: 'Search durable cross-session memory for relevant preferences, facts, decisions, or procedures.',
   memory_save: 'Save a stable reusable preference, fact, procedure, or decision. Never save credentials.',
   memory_update: 'Correct one existing memory by id and expected version. Read memory_search results first.',
@@ -160,6 +191,10 @@ export interface ToolServiceOptions {
   workspaceRoot: string
   outputRoot: string
   privateTempRoot: string
+  accessRoots?: readonly string[]
+  getAccessMode?: () => AccessMode
+  getPermissions?: () => Pick<PermissionService, 'request' | 'waitForDecision'> | undefined
+  search?: SearchBackend
   shell: ShellService
   memory?: MemoryService
   browser?: BrowserToolService
@@ -167,6 +202,14 @@ export interface ToolServiceOptions {
   watches?: () => ConnectorSourceService | undefined
   skills?: SkillService
   sessions?: Pick<SessionStore, 'read'>
+}
+
+export interface ToolExecutor {
+  execute(
+    toolName: string,
+    rawArgs: unknown,
+    context?: ToolExecutionContext,
+  ): Promise<ToolExecutionResult>
 }
 
 export interface ToolExecutionContext {
@@ -178,10 +221,12 @@ export interface ToolExecutionContext {
 
 export class ToolService {
   private readonly defaultRoots: string[]
+  private readonly accessRoots: string[]
 
   constructor(private readonly options: ToolServiceOptions) {
     this.defaultRoots = [options.workspaceRoot, options.outputRoot, options.privateTempRoot]
       .map((root) => realpathSync.native(root))
+    this.accessRoots = uniqueCanonicalDirectories(options.accessRoots ?? [])
   }
 
   /** Stable disclosure for the Router's single `call` envelope. */
@@ -396,24 +441,30 @@ export class ToolService {
       const workingRoot = context.workingDirectory === undefined
         ? this.options.workspaceRoot
         : await realpath(context.workingDirectory)
-      const roots = [...new Set([workingRoot, ...this.defaultRoots])]
+      const roots = [...new Set([workingRoot, ...this.defaultRoots, ...this.accessRoots])]
       switch (toolName) {
         case 'read_file':
           return await this.readFile(args as z.infer<typeof readFileInput>, roots, workingRoot)
         case 'write_file':
-          return await this.writeFile(args as z.infer<typeof writeFileInput>, roots, workingRoot)
+          return await this.writeFile(args as z.infer<typeof writeFileInput>, roots, workingRoot, context)
         case 'edit_file':
           return await this.editFile(args as z.infer<typeof editFileInput>, roots, workingRoot)
         case 'list_dir':
           return await this.listDirectory(args as z.infer<typeof listDirInput>, roots, workingRoot)
         case 'search_files':
-          return await this.searchFiles(args as z.infer<typeof searchFilesInput>, roots, workingRoot)
+          return await this.searchFiles(args as z.infer<typeof searchFilesInput>, roots, workingRoot, context.signal)
         case 'find_files':
-          return await this.findFiles(args as z.infer<typeof findFilesInput>, roots, workingRoot)
+          return await this.findFiles(args as z.infer<typeof findFilesInput>, roots, workingRoot, context.signal)
         case 'view_image':
           return await this.viewImage(args as z.infer<typeof viewImageInput>, roots, workingRoot)
+        case 'view_images':
+          return await this.viewImages(args as z.infer<typeof viewImagesInput>, roots, workingRoot)
+        case 'read_document_text':
+          return await this.readDocumentText(args as z.infer<typeof readDocumentTextInput>, roots, workingRoot)
+        case 'view_document_pages':
+          return await this.viewDocumentPages(args as z.infer<typeof viewDocumentPagesInput>, roots, workingRoot)
         case 'shell':
-          return await this.runShell(args as z.infer<typeof shellInput>, workingRoot, context.signal)
+          return await this.runShell(args as z.infer<typeof shellInput>, workingRoot, context)
         case 'memory_search':
           return this.memorySearch(args as z.infer<typeof memorySearchInput>, workingRoot, context.sessionId)
         case 'memory_save':
@@ -480,8 +531,22 @@ export class ToolService {
     input: z.infer<typeof writeFileInput>,
     roots: string[],
     defaultRoot: string,
+    context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> {
     const path = await this.safeWritablePath(input.path, roots, defaultRoot)
+    const existing = await stat(path).then(() => true).catch((error: unknown) => {
+      if (isMissingPath(error)) return false
+      throw error
+    })
+    if (existing) {
+      await this.requireRecommendedApproval({
+        kind: 'destructive',
+        title: 'Approve file overwrite',
+        summary: `Overwrite ${path}?`,
+        details: `Barn will replace the existing file at ${path}.`,
+        ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+      }, context.signal)
+    }
     return writeWorkspaceFile(path, input.content)
   }
 
@@ -508,8 +573,14 @@ export class ToolService {
     input: z.infer<typeof searchFilesInput>,
     roots: string[],
     defaultRoot: string,
+    signal?: AbortSignal,
   ): Promise<ToolExecutionResult> {
     const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    const backend = this.options.search
+    if (backend?.isAvailable() === true) {
+      const result = await backend.searchFiles(path, input, signal)
+      if (result !== undefined) return result
+    }
     return searchWorkspaceContents(path, input)
   }
 
@@ -517,8 +588,14 @@ export class ToolService {
     input: z.infer<typeof findFilesInput>,
     roots: string[],
     defaultRoot: string,
+    signal?: AbortSignal,
   ): Promise<ToolExecutionResult> {
     const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    const backend = this.options.search
+    if (backend?.isAvailable() === true) {
+      const result = await backend.findFiles(path, input, signal)
+      if (result !== undefined) return result
+    }
     return findWorkspaceFiles(path, input)
   }
 
@@ -540,6 +617,102 @@ export class ToolService {
         mimeType,
       }],
       details: { path, size: info.size, mimeType },
+    }
+  }
+
+  private async viewImages(
+    input: z.infer<typeof viewImagesInput>,
+    roots: string[],
+    defaultRoot: string,
+  ): Promise<ToolExecutionResult> {
+    const content: Array<{ type: 'image'; data: string; mimeType: string }> = []
+    const paths: string[] = []
+    let totalBytes = 0
+    for (const requested of input.paths) {
+      const path = await this.safeExistingPath(requested, roots, defaultRoot)
+      const info = await stat(path)
+      if (!info.isFile()) throw new Error(`Not a file: ${requested}`)
+      if (info.size > 20 * 1024 * 1024) throw new Error(`Image is too large to attach: ${requested}`)
+      const mimeType = imageMimeType(path)
+      if (mimeType === undefined) throw new Error(`Unsupported image type: ${extname(path) || '(none)'}`)
+      totalBytes += info.size
+      if (totalBytes > 50 * 1024 * 1024) throw new Error('Images exceed the 50MB total attachment limit')
+      content.push({
+        type: 'image',
+        data: (await readFile(path)).toString('base64'),
+        mimeType,
+      })
+      paths.push(path)
+    }
+    return {
+      content,
+      details: { paths, count: paths.length, totalBytes },
+    }
+  }
+
+  private async readDocumentText(
+    input: z.infer<typeof readDocumentTextInput>,
+    roots: string[],
+    defaultRoot: string,
+  ): Promise<ToolExecutionResult> {
+    const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    const document = await extractDocumentText(path, input.maxChars ?? MAX_DOCUMENT_TEXT_CHARS)
+    if (document.kind === 'unsupported') {
+      return errorResult('Unsupported document format. Use view_document_pages for PDFs or view_images for images.')
+    }
+    const text = document.hasText
+      ? document.text
+      : 'No text layer found. Use view_document_pages to inspect this document visually.'
+    return {
+      content: [{ type: 'text', text }],
+      details: {
+        path,
+        kind: document.kind,
+        size: document.size,
+        hasText: document.hasText,
+        truncated: document.truncated,
+        ...(document.pages === undefined ? {} : { pages: document.pages }),
+        ...(document.hasText ? {} : { suggestVisual: true }),
+      },
+    }
+  }
+
+  private async viewDocumentPages(
+    input: z.infer<typeof viewDocumentPagesInput>,
+    roots: string[],
+    defaultRoot: string,
+  ): Promise<ToolExecutionResult> {
+    const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    const info = await stat(path)
+    if (!info.isFile()) throw new Error(`Not a file: ${input.path}`)
+    const mimeType = imageMimeType(path)
+    if (mimeType !== undefined) {
+      if (info.size > 20 * 1024 * 1024) throw new Error('Image is too large to attach')
+      return {
+        content: [{ type: 'image', data: (await readFile(path)).toString('base64'), mimeType }],
+        details: { path, pages: [1], image: true },
+      }
+    }
+    if (extname(path).toLowerCase() !== '.pdf') {
+      return errorResult('view_document_pages supports PDF and image files. Use read_document_text for text documents.')
+    }
+    const rendered = await renderPdfPages(path, {
+      ...(input.pages === undefined ? {} : { pages: input.pages }),
+      ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
+      ...(input.maxDimension === undefined ? {} : { maxDimension: input.maxDimension }),
+    })
+    return {
+      content: rendered.pages.map((page) => ({
+        type: 'image' as const,
+        data: Buffer.from(page.data).toString('base64'),
+        mimeType: page.mimeType,
+      })),
+      details: {
+        path,
+        pages: rendered.pages.map((page) => page.page),
+        totalPages: rendered.totalPages,
+        truncated: rendered.truncated,
+      },
     }
   }
 
@@ -615,23 +788,36 @@ export class ToolService {
   private async runShell(
     input: z.infer<typeof shellInput>,
     workingRoot: string,
-    signal?: AbortSignal,
+    context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> {
-    signal?.throwIfAborted()
-    const cwd = await this.safeExistingPath(input.cwd, [workingRoot, ...this.defaultRoots], workingRoot)
+    context.signal?.throwIfAborted()
+    const cwd = await this.safeExistingPath(input.cwd, [workingRoot, ...this.defaultRoots, ...this.accessRoots], workingRoot)
     if (!(await stat(cwd)).isDirectory()) throw new Error(`Not a directory: ${input.cwd}`)
+    const accessMode = this.options.getAccessMode?.() ?? 'recommended'
+    const fileChanging = isDestructiveShellCommand(input.command)
+    if (fileChanging) {
+      await this.requireRecommendedApproval({
+        kind: 'destructive',
+        title: 'Approve file-changing command',
+        summary: `Run a command that may change files: ${truncateForApproval(input.command)}`,
+        details: input.command,
+        ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+      }, context.signal)
+    }
     const policy = resolveSandboxPolicy({
       mode: 'workspace-write',
       workspaceRoot: workingRoot,
       outputRoot: this.options.outputRoot,
       privateTempRoot: this.options.privateTempRoot,
+      additionalReadRoots: this.accessRoots,
+      additionalWriteRoots: accessMode === 'full' || fileChanging ? this.accessRoots : [],
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     })
     const result = await this.options.shell.run({
       command: input.command,
       cwd,
       policy,
-      ...(signal === undefined ? {} : { signal }),
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
     })
     const text = [
       `Exit code: ${result.exitCode ?? 'unknown'}`,
@@ -655,15 +841,16 @@ export class ToolService {
   }
 
   private async safeExistingPath(input: string, roots: string[], defaultRoot: string): Promise<string> {
-    const candidate = isAbsolute(input) ? input : resolve(defaultRoot, input)
+    const expanded = expandUserPath(input)
+    const candidate = isAbsolute(expanded) ? expanded : resolve(defaultRoot, expanded)
     const canonical = await realpath(candidate)
     this.assertAllowed(canonical, roots)
     return canonical
   }
 
   private async safeWritablePath(input: string, roots: string[], defaultRoot: string): Promise<string> {
-    const candidate = isAbsolute(input) ? resolve(input) : resolve(defaultRoot, input)
-    this.assertAllowed(candidate, roots)
+    const expanded = expandUserPath(input)
+    const candidate = isAbsolute(expanded) ? resolve(expanded) : resolve(defaultRoot, expanded)
     const ancestor = await this.nearestExistingAncestor(candidate)
     const canonicalAncestor = await realpath(ancestor)
     const canonical = resolve(canonicalAncestor, relative(ancestor, candidate))
@@ -686,14 +873,66 @@ export class ToolService {
     }
   }
 
+  private async requireRecommendedApproval(
+    input: {
+      kind: 'external-write' | 'destructive'
+      title: string
+      summary: string
+      details?: string
+      taskId?: string
+    },
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if ((this.options.getAccessMode?.() ?? 'recommended') === 'full') return
+    signal?.throwIfAborted()
+    const permissions = this.options.getPermissions?.()
+    if (permissions === undefined) throw new Error('Approvals are unavailable for this action')
+    const outcome = permissions.request(input)
+    if (outcome.decision === 'denied') throw new Error(outcome.reason)
+    if (outcome.decision !== 'approval_required') return
+    const decision = await permissions.waitForDecision(outcome.approval.id, signal)
+    if (decision === 'denied') throw new Error('The action was denied.')
+  }
+
   private assertAllowed(path: string, roots: string[]): void {
     if (isDeniedPath(path)) throw new Error('Access to this path is denied')
     const allowed = roots.some((root) => {
       const rel = relative(root, path)
       return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
     })
-    if (!allowed) throw new Error('Path is outside the managed workspace')
+    if (!allowed) throw new Error('Path is outside the authorized file scope')
   }
+}
+
+function expandUserPath(input: string): string {
+  if (input === '~') return homedir()
+  if (input.startsWith('~/') || input.startsWith('~\\')) return resolve(homedir(), input.slice(2))
+  return input
+}
+
+function uniqueCanonicalDirectories(roots: readonly string[]): string[] {
+  const resolved: string[] = []
+  for (const root of roots) {
+    try {
+      const canonical = realpathSync.native(root)
+      if (!resolved.includes(canonical)) resolved.push(canonical)
+    } catch {
+      // Access roots are best effort: a disconnected volume should not make every tool unavailable.
+    }
+  }
+  return resolved
+}
+
+const DESTRUCTIVE_SHELL_COMMAND = /(?:^|[;&|()\s])(?:rm|rmdir|del|erase|format|diskpart|mkfs(?:\.\w+)?|dd|shred|truncate|mv|move|ren|rename|cp|copy|xcopy|robocopy|mkdir|md|touch|install|ln|chmod|chown|git\s+clean)(?:\s|$)/i
+const SHELL_WRITE_REDIRECT = /(^|[^>])>{1,2}(?![>&])/
+
+function isDestructiveShellCommand(command: string): boolean {
+  return DESTRUCTIVE_SHELL_COMMAND.test(command) || SHELL_WRITE_REDIRECT.test(command)
+}
+
+function truncateForApproval(value: string): string {
+  const normalized = value.replace(/\s+/g, ' ').trim()
+  return normalized.length <= 180 ? normalized : `${normalized.slice(0, 177)}...`
 }
 
 function jsonObjectSchema(schema: z.ZodType): Record<string, unknown> {

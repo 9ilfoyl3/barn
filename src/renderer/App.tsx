@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import {
   resolveReasoningEffort,
+  type AccessMode,
   type ModelDescriptor,
   type ApprovalRequest,
   type AttachmentDescriptor,
@@ -160,6 +161,8 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [snapshot, setSnapshot] = useState<ModelConfigSnapshot>()
   const [settingsSection, setSettingsSection] = useState<SettingsSectionKey>()
   const [modelSelectionBusy, setModelSelectionBusy] = useState(false)
+  const [accessMode, setAccessMode] = useState<AccessMode>('recommended')
+  const [accessModeBusy, setAccessModeBusy] = useState(false)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string>()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -254,6 +257,47 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     name: command.label,
     ...(command.description === undefined ? {} : { description: command.description }),
   })), [promptCommands])
+  const promptBarAccessModes = useMemo(() => [
+    {
+      key: 'recommended',
+      name: t('conversation.accessModeRecommended'),
+      description: t('conversation.accessModeRecommendedDescription'),
+    },
+    {
+      key: 'full',
+      name: t('conversation.accessModeFull'),
+      description: t('conversation.accessModeFullDescription'),
+      warning: true,
+    },
+  ], [t])
+
+  useEffect(() => {
+    let active = true
+    void window.barn.permissions.getAccessMode()
+      .then((mode) => {
+        if (active) setAccessMode(mode)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const selectComposerAccessMode = useCallback(async (mode: string): Promise<void> => {
+    if (mode !== 'recommended' && mode !== 'full') return
+    if (mode === accessMode || accessModeBusy) return
+    setAccessModeBusy(true)
+    try {
+      const applied = await window.barn.permissions.setAccessMode(mode)
+      setAccessMode(applied)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setAccessModeBusy(false)
+    }
+  }, [accessMode, accessModeBusy])
 
   const syncConversationFades = useCallback((): void => {
     const surface = listRef.current
@@ -1640,6 +1684,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                   color="var(--text)"
                   commands={promptBarCommands}
                   commandsLabel={t('conversation.skillCommands')}
+                  accessMode={accessMode}
+                  accessModeLabel={t('conversation.accessMode')}
+                  accessModes={promptBarAccessModes}
+                  accessModesLabel={t('conversation.accessModeMenu')}
+                  accessModeScopeLabel={t('conversation.accessModeScope')}
                   defaultEffort={composerEffortLabel}
                   defaultModel={activeComposerModelKey}
                   disabled={modelSelectionBusy}
@@ -1653,6 +1702,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                   modelsLabel={t('modelPicker.chooseModel')}
                   onAttach={() => attachFiles()}
                   onAttachmentsChange={setAttachments}
+                  onAccessModeChange={(mode) => void selectComposerAccessMode(mode)}
                   onEffortChange={(label) => void selectComposerEffort(label)}
                   onModelChange={(key) => void selectComposerModel(key)}
                   onSend={(text) => void sendPrompt(text)}

@@ -46,6 +46,8 @@ import { AlwaysOnLifecycle } from './lifecycle/always-on-lifecycle'
 import { BrowserService } from './browser/browser-service'
 import { registerBrowserIpc } from './browser/browser-ipc'
 import { BrowserToolService, type BrowserToolContext } from './browser/browser-tools'
+import { DEFAULT_ACCESS_MODE, resolveUserFileRoots } from './access/access-mode'
+import { RipgrepSearch } from './search/ripgrep'
 import { BrowserSessionStore } from './browser/browser-session-store'
 import { TerminalService } from './terminal/terminal-service'
 import { ConnectorService } from './connectors/connector-service'
@@ -285,17 +287,31 @@ void app.whenReady().then(async () => {
   await clearDingTalkLegacyCredentials(connectorService)
   const threadService = new ThreadService(sessionStore.threads)
   terminalService = new TerminalService(outputRoot, privateTempRoot)
+  const accessRoots = resolveUserFileRoots()
+  const searchBackend = new RipgrepSearch({
+    privateTempRoot,
+    workspaceRoot,
+    bundledRoot: app.isPackaged
+      ? join(process.resourcesPath, 'rg')
+      : join(app.getAppPath(), 'resources', 'rg'),
+    allowPathFallback: !app.isPackaged,
+  })
   const browserTools = new BrowserToolService({
     getBrowser: getTaskBrowser,
     workspaceRoot,
     outputRoot,
     privateTempRoot,
+    getAccessRoots: () => accessRoots,
     getPermissions: () => permissionService,
   })
   const tools = new ToolService({
     workspaceRoot,
     outputRoot,
     privateTempRoot,
+    accessRoots,
+    getAccessMode: () => permissionService?.getAccessMode() ?? DEFAULT_ACCESS_MODE,
+    getPermissions: () => permissionService,
+    search: searchBackend,
     shell: shellService,
     memory: memoryService,
     browser: browserTools,

@@ -11,3 +11,5 @@ playwright-report/
 .env.local
 apps/desktop/.electron-vite/
 apps/desktop/.vite/
+resources/rg/*/rg
+resources/rg/*/rg.exe

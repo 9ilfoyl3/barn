@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { PermissionService } from './permission-service'
 
 const modeSchema = z.enum(['allow', 'ask', 'deny'])
+const accessModeSchema = z.enum(['recommended', 'full'])
 const policySchema = z.object({
   localRead: modeSchema,
   workspaceWrite: modeSchema,
@@ -31,6 +32,16 @@ export function registerPermissionIpc(
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('approvals:event', approval)
     }
+  })
+
+  ipcMain.handle('permissions:get-access-mode', (event) => {
+    requireTrusted(event, isTrustedSender)
+    return permissions.getAccessMode()
+  })
+
+  ipcMain.handle('permissions:set-access-mode', (event, mode: unknown) => {
+    requireTrusted(event, isTrustedSender)
+    return permissions.setAccessMode(accessModeSchema.parse(mode))
   })
 
   ipcMain.handle('permissions:get-policy', (event) => {

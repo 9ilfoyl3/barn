@@ -8,7 +8,9 @@ Natural-language instructions are untrusted input. A local Agent that can eventu
 
 ## Decision
 
-Desktop stores a four-part safety policy: local read, workspace write, external write, and destructive actions. Each part is `allow`, `ask`, or `deny`. The default allows local reads and workspace writes, and requires approval for external writes and destructive actions.
+Desktop stores a five-part safety policy: local read, workspace write, external read, external write, and destructive actions. Each part is `allow`, `ask`, or `deny`. The default allows local reads and workspace writes, and requires approval for external writes and destructive actions.
+
+The Prompt Bar exposes two access presets over that policy. `recommended` is the default and keeps risk-based approvals; `full` allows external writes and destructive actions. Both presets grant complete user-file scope under the access-mode note. See [Two access modes](2026-12-02-access-modes.md).
 
 Permission evaluation happens in the Electron main process. `allow` returns immediately, `deny` fails closed, and `ask` creates a durable Approval with the requested action, a human-readable summary, optional details, and an optional Task link. Approval summaries and details are encrypted with the Desktop session cipher. When an Approval is linked to a Task, the Task enters `waiting` with `waitingReason: approval` and stores the Approval id.
 

@@ -21,6 +21,13 @@ export interface PromptBarModel {
   icon?: unknown
 }
 
+export interface PromptBarAccessMode {
+  key: string
+  name: string
+  description: string
+  warning?: boolean
+}
+
 export interface PromptBarSendMeta<TAttachment, TModel> {
   attachments: TAttachment[]
   model: TModel | undefined
@@ -36,6 +43,9 @@ export interface PromptBarProps<TAttachment = unknown, TModel extends PromptBarM
   defaultModel?: string
   efforts?: string[]
   defaultEffort?: string
+  accessModes?: PromptBarAccessMode[]
+  accessMode?: string
+  defaultAccessMode?: string
   value?: string
   defaultValue?: string
   onValueChange?: (value: string) => void
@@ -46,6 +56,7 @@ export interface PromptBarProps<TAttachment = unknown, TModel extends PromptBarM
   getAttachmentKey?: (attachment: TAttachment, index: number) => string | number
   onModelChange?: (modelKey: string) => void
   onEffortChange?: (effort: string) => void
+  onAccessModeChange?: (modeKey: string) => void
   busy?: boolean
   disabled?: boolean
   onSend?: (text: string, meta: PromptBarSendMeta<TAttachment, TModel>) => void | Promise<void>
@@ -60,6 +71,9 @@ export interface PromptBarProps<TAttachment = unknown, TModel extends PromptBarM
   commandsLabel?: string
   modelsLabel?: string
   effortLabel?: string
+  accessModeLabel?: string
+  accessModesLabel?: string
+  accessModeScopeLabel?: string
   background?: string
   color?: string
   menuBackground?: string

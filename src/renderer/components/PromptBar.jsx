@@ -15,6 +15,8 @@ import {
   Mail01Icon,
   Mic01Icon,
   PlusSignIcon,
+  Shield01Icon,
+  ShieldAlertIcon,
   SparklesIcon,
   Tick02Icon
 } from '@hugeicons/core-free-icons';
@@ -266,6 +268,9 @@ export default function PromptBar({
   defaultModel = '',
   efforts = DEFAULT_EFFORTS,
   defaultEffort = '',
+  accessModes = [],
+  accessMode: controlledAccessMode,
+  defaultAccessMode = '',
   value,
   defaultValue = '',
   onValueChange,
@@ -276,6 +281,7 @@ export default function PromptBar({
   getAttachmentKey = (attachment, index) => typeof attachment === 'string' ? attachment : attachment?.path ?? attachment?.name ?? index,
   onModelChange,
   onEffortChange,
+  onAccessModeChange,
   busy = false,
   disabled = false,
   onSend,
@@ -290,6 +296,9 @@ export default function PromptBar({
   commandsLabel = 'Commands',
   modelsLabel = 'Models',
   effortLabel = 'Effort',
+  accessModeLabel = 'Access',
+  accessModesLabel = 'How Barn should operate',
+  accessModeScopeLabel = '',
   background = '#27272a',
   color = '#f5f5f5',
   menuBackground = '#323236',
@@ -330,7 +339,8 @@ export default function PromptBar({
     onValueChange,
     onAttachmentsChange,
     onModelChange,
-    onEffortChange
+    onEffortChange,
+    onAccessModeChange
   };
 
   const [internalDraft, setInternalDraft] = useState(defaultValue);
@@ -339,6 +349,8 @@ export default function PromptBar({
   const [plusOpen, setPlusOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [effortOpen, setEffortOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
+  const [accessModeKey, setAccessModeKey] = useState(defaultAccessMode || accessModes[0]?.key || '');
   const [effortIndex, setEffortIndex] = useState(() => {
     const i = efforts.indexOf(defaultEffort);
     return i >= 0 ? i : Math.max(0, Math.floor((efforts.length - 1) / 2));
@@ -431,15 +443,20 @@ export default function PromptBar({
 
   const selectedModelKey = controlledModel ?? modelKey;
   const selectedModel = models.find(m => m.key === selectedModelKey) ?? models[0];
+  const selectedAccessModeKey = controlledAccessMode ?? accessModeKey;
+  const selectedAccessMode = accessModes.find(mode => mode.key === selectedAccessModeKey) ?? accessModes[0];
   const token = dismissed ? null : parseToken(draft);
-  const open = plusOpen ? 'at' : (token?.kind ?? (modelOpen ? 'model' : effortOpen ? 'effort' : null));
+  const open = plusOpen
+    ? 'at'
+    : (token?.kind ?? (accessOpen ? 'access' : modelOpen ? 'model' : effortOpen ? 'effort' : null));
   const query = plusOpen ? '' : (token?.query ?? '');
   const list = useMemo(() => {
     if (open === 'at') return sources.filter(s => s.name.toLowerCase().includes(query));
     if (open === 'slash') return commands.filter(c => c.name.replace(/^\//, '').toLowerCase().startsWith(query));
     if (open === 'model') return models;
+    if (open === 'access') return accessModes;
     return [];
-  }, [open, query, sources, commands, models]);
+  }, [open, query, sources, commands, models, accessModes]);
   const cursor = Math.min(active, Math.max(0, list.length - 1));
   const canSend = !disabled && (draft.trim().length > 0 || attachments.length > 0);
   const armed = busy || canSend;
@@ -451,6 +468,7 @@ export default function PromptBar({
     setPlusOpen(false);
     setModelOpen(false);
     setEffortOpen(false);
+    setAccessOpen(false);
   }, []);
 
   useLayoutEffect(() => {
@@ -477,13 +495,13 @@ export default function PromptBar({
   }, [open]);
 
   useEffect(() => {
-    if (!plusOpen && !modelOpen && !effortOpen) return undefined;
+    if (!plusOpen && !modelOpen && !effortOpen && !accessOpen) return undefined;
     const onDown = e => {
       if (!rootRef.current?.contains(e.target)) closeMenus();
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
-  }, [plusOpen, modelOpen, effortOpen, closeMenus]);
+  }, [plusOpen, modelOpen, effortOpen, accessOpen, closeMenus]);
 
   useLayoutEffect(() => {
     const editor = inputRef.current;
@@ -651,6 +669,13 @@ export default function PromptBar({
   const fillAt = i => (i === efforts.length - 1 ? '100%' : `calc(${stepAt(i)} + 7px)`);
 
   const pick = row => {
+    if (open === 'access') {
+      if (controlledAccessMode === undefined) setAccessModeKey(row.key);
+      setAccessOpen(false);
+      latest.current.onAccessModeChange?.(row.key);
+      focusInput();
+      return;
+    }
     if (open === 'model') {
       if (controlledModel === undefined) setModelKey(row.key);
       setModelOpen(false);
@@ -813,11 +838,58 @@ export default function PromptBar({
           className="prompt-bar__menu"
           role={open === 'effort' ? 'dialog' : 'listbox'}
           aria-label={
-            open === 'at' ? sourcesLabel : open === 'slash' ? commandsLabel : open === 'model' ? modelsLabel : effortLabel
+            open === 'at'
+              ? sourcesLabel
+              : open === 'slash'
+                ? commandsLabel
+                : open === 'model'
+                  ? modelsLabel
+                  : open === 'access'
+                    ? accessModesLabel
+                    : effortLabel
           }
           data-kind={open}
         >
-          {open === 'effort' ? (
+          {open === 'access' ? (
+            <>
+              <div className="prompt-bar__access-head">
+                <span>{accessModesLabel}</span>
+                {accessModeScopeLabel ? <span className="prompt-bar__access-scope">{accessModeScopeLabel}</span> : null}
+              </div>
+              <span ref={glowRef} className="prompt-bar__glow" aria-hidden="true" />
+              {accessModes.map((mode, i) => (
+                <button
+                  key={mode.key}
+                  ref={el => {
+                    rowRefs.current[i] = el;
+                  }}
+                  type="button"
+                  role="option"
+                  aria-selected={mode.key === selectedAccessMode?.key}
+                  className="prompt-bar__row prompt-bar__access-row"
+                  data-warning={mode.warning ? '' : undefined}
+                  onMouseDown={e => e.preventDefault()}
+                  onPointerEnter={() => setActive(i)}
+                  onClick={() => pick(mode)}
+                >
+                  <span className="prompt-bar__row-icon">
+                    <HugeiconsIcon
+                      icon={mode.warning ? ShieldAlertIcon : Shield01Icon}
+                      size={16}
+                      strokeWidth={1.9}
+                    />
+                  </span>
+                  <span className="prompt-bar__access-copy">
+                    <span className="prompt-bar__row-name">{mode.name}</span>
+                    <span className="prompt-bar__row-desc">{mode.description}</span>
+                  </span>
+                  <span className="prompt-bar__row-check" data-on={mode.key === selectedAccessMode?.key ? '' : undefined}>
+                    <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} />
+                  </span>
+                </button>
+              ))}
+            </>
+          ) : open === 'effort' ? (
             <>
               <div className="prompt-bar__effort-head">
                 <span className="prompt-bar__effort-title">{effortLabel}</span>
@@ -992,6 +1064,7 @@ export default function PromptBar({
             onClick={() => {
               setModelOpen(false);
               setEffortOpen(false);
+              setAccessOpen(false);
               setActive(0);
               setPlusOpen(v => !v);
               focusInput();
@@ -999,6 +1072,35 @@ export default function PromptBar({
           >
             <HugeiconsIcon icon={PlusSignIcon} size={16} strokeWidth={2} />
           </button>
+          {accessModes.length > 0 ? (
+            <button
+              type="button"
+              className="prompt-bar__pick prompt-bar__access"
+              aria-label={accessModeLabel}
+              aria-expanded={accessOpen}
+              data-on={accessOpen ? '' : undefined}
+              data-full={selectedAccessMode?.key === 'full' ? '' : undefined}
+              disabled={disabled}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => {
+                setPlusOpen(false);
+                setModelOpen(false);
+                setEffortOpen(false);
+                setActive(Math.max(0, accessModes.indexOf(selectedAccessMode)));
+                setAccessOpen(v => !v);
+                focusInput();
+              }}
+            >
+              <HugeiconsIcon
+                icon={selectedAccessMode?.warning ? ShieldAlertIcon : Shield01Icon}
+                size={14}
+                strokeWidth={2}
+              />
+              <span>{selectedAccessMode?.name ?? accessModeLabel}</span>
+              <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={2.4} />
+            </button>
+          ) : null}
+          <span className="prompt-bar__spacer" />
           {models.length > 0 ? (
             <button
               type="button"
@@ -1011,6 +1113,7 @@ export default function PromptBar({
               onClick={() => {
                 setPlusOpen(false);
                 setEffortOpen(false);
+                setAccessOpen(false);
                 setActive(Math.max(0, models.indexOf(selectedModel)));
                 setModelOpen(v => !v);
                 focusInput();
@@ -1033,6 +1136,7 @@ export default function PromptBar({
               onClick={() => {
                 setPlusOpen(false);
                 setModelOpen(false);
+                setAccessOpen(false);
                 setEffortOpen(v => !v);
                 focusInput();
               }}
@@ -1041,7 +1145,6 @@ export default function PromptBar({
               <span>{level}</span>
             </button>
           ) : null}
-          <span className="prompt-bar__spacer" />
           {onDictate ? (
             <button
               type="button"
