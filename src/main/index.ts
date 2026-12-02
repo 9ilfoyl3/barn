@@ -37,9 +37,11 @@ import { TaskActionCoordinator } from './tasks/task-action-coordinator'
 import { SessionStore } from './session/session-store'
 import { scrubbedShellEnvironment } from './sandbox/environment'
 import { ToolService } from './tools/tool-service'
+import { ToolCoordinator, toolServiceBackend } from './tools/tool-coordinator'
 import { AgentService } from './worker/agent-service'
 import { createElectronWorkerTransport } from './worker/electron-worker-transport'
 import { WorkerSupervisor } from './worker/worker-supervisor'
+import { SessionRuntimeManager } from './worker/session-runtime-manager'
 import { nativeLocale } from './platform/native-locale'
 import { getRuntimeCapabilities } from './platform/runtime-capabilities'
 import { AlwaysOnLifecycle } from './lifecycle/always-on-lifecycle'
@@ -96,6 +98,8 @@ let connectorService: ConnectorService | undefined
 let skillService: SkillService | undefined
 let maintenanceTimer: NodeJS.Timeout | undefined
 let isQuitting = false
+let shutdownStarted = false
+let shutdownComplete = false
 const shellService = new ShellService()
 
 function windowBackgroundColor(): string {
@@ -320,14 +324,45 @@ void app.whenReady().then(async () => {
     skills: skillService,
     sessions: sessionStore,
   })
-  const supervisor = new WorkerSupervisor({
+  const toolCoordinator = new ToolCoordinator([
+    toolServiceBackend('browser', (name) => name.startsWith('browser_'), tools),
+    toolServiceBackend('shell', (name) => name === 'shell', tools),
+    toolServiceBackend('connector', (name) => name.startsWith('connector_') || name.startsWith('watch_'), tools),
+    toolServiceBackend('workspace', () => true, tools),
+  ])
+  const createSupervisor = (runtimeId: string): WorkerSupervisor => new WorkerSupervisor({
     createTransport: () => createElectronWorkerTransport(
       join(__dirname, 'worker.js'),
       scrubbedShellEnvironment(process.env, privateTempRoot),
+      runtimeId,
     ),
+    autoRestart: false,
   })
-  agentService = new AgentService(supervisor, modelService, sessionStore, tools, memoryService, threadService, skillService)
+  const runtimeController = new SessionRuntimeManager({
+    createSupervisor,
+    ...(positiveNumber(process.env.BARN_TASK_SESSION_IDLE_MS) === undefined
+      ? {}
+      : { idleMs: positiveNumber(process.env.BARN_TASK_SESSION_IDLE_MS)! }),
+  })
+  const prewarmCount = process.env.BARN_TASK_RUNTIME_PREWARM === '0'
+    ? 0
+    : Math.floor(positiveNumber(process.env.BARN_TASK_RUNTIME_PREWARM) ?? 1)
+  await runtimeController.prewarm?.(prewarmCount)
+  agentService = new AgentService(runtimeController, modelService, sessionStore, toolCoordinator, memoryService, threadService, skillService)
   await agentService.start()
+  if (process.env.BARN_E2E === '1') {
+    const testBridge = globalThis as typeof globalThis & {
+      barnTestKillRuntime?: (runtimeId: string) => Promise<boolean>
+      barnTestRuntimeSnapshot?: () => ReturnType<SessionRuntimeManager['snapshot']>
+    }
+    testBridge.barnTestKillRuntime = async (runtimeId: string) => {
+      const runtime = runtimeController.snapshot().find((entry) => entry.runtimeId === runtimeId)
+      if (runtime === undefined) return false
+      await runtimeController.killSession(runtime.sessionId)
+      return true
+    }
+    testBridge.barnTestRuntimeSnapshot = () => runtimeController.snapshot()
+  }
   taskService = new TaskService(sessionStore.tasks)
   permissionService = new PermissionService(sessionStore.permissions, taskService)
   actionService = new ActionService(sessionStore.actions, permissionService)
@@ -417,6 +452,7 @@ void app.whenReady().then(async () => {
     userData,
     () => getRuntimeCapabilities(shellService),
     () => browserService,
+    () => agentService?.runtimeSnapshot() ?? [],
   )
   registerDiagnosticsIpc(diagnosticsService, trustedSender)
   memoryExtractionService = new MemoryExtractionService(sessionStore, modelService, {
@@ -471,8 +507,18 @@ async function clearDingTalkLegacyCredentials(connectors: ConnectorService): Pro
 // Barn stays resident for background Tasks. Quit is explicit from the tray or app menu.
 app.on('window-all-closed', () => {})
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
   isQuitting = true
+  if (shutdownComplete) return
+  event.preventDefault()
+  if (shutdownStarted) return
+  shutdownStarted = true
+  const testBridge = globalThis as typeof globalThis & {
+    barnTestKillRuntime?: (runtimeId: string) => Promise<boolean>
+    barnTestRuntimeSnapshot?: () => ReturnType<SessionRuntimeManager['snapshot']>
+  }
+  delete testBridge.barnTestKillRuntime
+  delete testBridge.barnTestRuntimeSnapshot
   lifecycle?.dispose()
   lifecycle = undefined
   taskGuardService?.stop()
@@ -505,10 +551,28 @@ app.on('before-quit', () => {
   terminalService = undefined
   if (maintenanceTimer !== undefined) clearInterval(maintenanceTimer)
   maintenanceTimer = undefined
-  void agentService?.stop()
+
+  const agent = agentService
   agentService = undefined
-  sessionStore?.close()
-  sessionStore = undefined
+  void (async () => {
+    await settleWithin(agent?.stop(3_000) ?? Promise.resolve(), 5_000)
+    sessionStore?.close()
+    sessionStore = undefined
+    shutdownComplete = true
+    app.quit()
+  })()
 })
+
+async function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([
+    promise.catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs)
+      timer.unref()
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+}
 
 app.on('second-instance', showWindow)

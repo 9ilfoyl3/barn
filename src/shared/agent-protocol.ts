@@ -96,6 +96,11 @@ export const hostToWorkerMessageSchema = z.discriminatedUnion('type', [
     sessionId: z.string().min(1),
   }),
   z.object({
+    type: z.literal('session.close'),
+    requestId: z.string().min(1),
+    sessionId: z.string().min(1),
+  }),
+  z.object({
     type: z.literal('request.ok'),
     requestId: z.string().min(1),
     result: z.unknown().optional(),
