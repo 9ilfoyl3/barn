@@ -26,6 +26,7 @@ test('creates a Barn identity on a single onboarding screen', async () => {
     await expect(page.locator('.onboarding')).toBeVisible()
     await expect(page.locator('.onboarding')).toHaveCSS('overflow-y', 'hidden')
     await expect(page.locator('.onboarding__logo')).toBeVisible()
+    expect(await page.locator('.onboarding__mark').evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(60)
     await expect(page.getByRole('heading', { name: '创建你的 Barn' })).toBeVisible()
     await expect(page.getByText('如何称呼你')).toBeVisible()
     const enter = page.getByRole('button', { name: '进入' })
@@ -81,7 +82,7 @@ test('creates a Barn identity on a single onboarding screen', async () => {
     await expect.poll(() => page.evaluate(() => window.localStorage.getItem('barn.home-tour-completed'))).toBe('true')
 
     await page.getByRole('button', { name: '本地账户' }).click()
-    await page.getByRole('menuitem', { name: '重新查看引导' }).click()
+    await page.getByRole('menuitem', { name: '快速介绍' }).click()
     await expect(tour).toBeVisible({ timeout: 5_000 })
     await expect(tour.locator('.driver-popover-title')).toHaveText('欢迎来到 Barn 工作台')
     await tour.locator('.driver-popover-close-btn').click()

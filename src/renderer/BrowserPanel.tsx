@@ -25,7 +25,6 @@ export type { BrowserQuickAction } from './BrowserNewTab'
 export interface BrowserPanelProps {
   state: BrowserState
   onBack: () => Promise<void>
-  onClose: () => Promise<void>
   onForward: () => Promise<void>
   onNavigate: (url: string) => Promise<void>
   onReload: () => Promise<void>
@@ -41,7 +40,6 @@ export interface BrowserPanelProps {
 export function BrowserPanel({
   state,
   onBack,
-  onClose,
   onForward,
   onNavigate,
   onReload,
@@ -161,9 +159,6 @@ export function BrowserPanel({
         </div>
         <Button className="browser-new-tab" type="button" aria-label="New tab" onClick={() => void onNewTab()}>
           <Plus size={14} />
-        </Button>
-        <Button className="browser-panel-close active" type="button" aria-label="Close browser" onClick={() => void onClose()}>
-          <Globe2 size={16} />
         </Button>
       </header>
 

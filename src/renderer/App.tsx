@@ -3,21 +3,16 @@ import { useTranslation } from 'react-i18next'
 import 'streamdown/styles.css'
 import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import {
-  Clock3,
-  ChevronDown,
   ChevronRight,
   Folder,
   Globe2,
-  Inbox,
   Search,
   Sparkles,
   Home,
-  LayoutGrid,
   ListTodo,
   Plug,
   Settings2,
   Paperclip,
-  Trash2,
 } from 'lucide-react'
 import {
   resolveReasoningEffort,
@@ -41,7 +36,6 @@ import { attachmentDisplayName } from '../shared/attachments'
 import { LanguagePicker } from './LanguagePicker'
 import { completeHomeTour, createHomeTour, readPendingHomeTour } from './home-tour'
 import { PluginsPage } from './PluginsPage'
-import { SourceSettings } from './SourceSettings'
 import { SettingsPage, type SettingsSectionKey } from './SettingsPage'
 import { AppToaster, useErrorToast } from './notifications'
 import PromptBar from './components/PromptBar'
@@ -62,6 +56,7 @@ import { TaskDetailPage } from './TaskDetailPage'
 import { TaskApprovalCard } from './TaskApprovalCard'
 import { ReplyGuideGroup } from './ReplyGuideGroup'
 import { CommandPalette } from './CommandPalette'
+import { BarnMark } from './icons/BarnMark'
 import { isExecutingTask, resolveMessageActivity } from './message-activity'
 import './secretary.css'
 import './home-redesign.css'
@@ -95,7 +90,15 @@ const HOME_PANE_LIMITS: Record<HomePane, { min: number; max: number }> = {
   tasks: { min: 272, max: 420 },
 }
 
+const DEFAULT_BROWSER_PANE_WIDTH = 680
+const BROWSER_PANE_LIMITS = { min: 420, max: 860, minMain: 300 }
+
 const DEFAULT_USER_NAME = 'Friend'
+
+function userInitial(name: string): string {
+  const trimmed = name.trim()
+  return (trimmed ? Array.from(trimmed)[0]! : 'B').toLocaleUpperCase()
+}
 
 const ACKNOWLEDGED_ROUTINES_STORAGE_KEY = 'barn.acknowledged-routines'
 
@@ -121,6 +124,15 @@ function persistAcknowledgedRoutineIds(ids: Set<string>): void {
 function clampPaneWidth(side: HomePane, width: number): number {
   const limit = HOME_PANE_LIMITS[side]
   return Math.round(Math.min(limit.max, Math.max(limit.min, width)))
+}
+
+function clampBrowserPaneWidth(width: number, shellWidth: number): number {
+  const availableWidth = shellWidth > 0 ? shellWidth : window.innerWidth
+  const max = Math.max(
+    BROWSER_PANE_LIMITS.min,
+    Math.min(BROWSER_PANE_LIMITS.max, availableWidth - BROWSER_PANE_LIMITS.minMain),
+  )
+  return Math.round(Math.min(max, Math.max(BROWSER_PANE_LIMITS.min, width)))
 }
 
 const CONFIGURE_MODELS_KEY = '__configure_models__'
@@ -197,7 +209,8 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [resizingHomePane, setResizingHomePane] = useState<HomePane>()
   const [browserOpen, setBrowserOpen] = useState(false)
   const [utilityOpen, setUtilityOpen] = useState(false)
-  const [localSourcesOpen, setLocalSourcesOpen] = useState(false)
+  const [browserPaneWidth, setBrowserPaneWidth] = useState<number>()
+  const [resizingBrowserPane, setResizingBrowserPane] = useState(false)
   const [utilityTabs, setUtilityTabs] = useState<UtilityTab[]>([])
   const [activeUtilityTabId, setActiveUtilityTabId] = useState<string>()
   const [homeTourRequested, setHomeTourRequested] = useState(readPendingHomeTour)
@@ -221,11 +234,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [busyApprovalId, setBusyApprovalId] = useState<string>()
   const listRef = useRef<HTMLElement>(null)
   const composerDockRef = useRef<HTMLDivElement>(null)
+  const workspaceShellRef = useRef<HTMLDivElement>(null)
   const accountAreaRef = useRef<HTMLDivElement>(null)
   const accountTriggerRef = useRef<HTMLButtonElement>(null)
   const activeSessionIdRef = useRef<string | undefined>(undefined)
   const draftSessionIdRef = useRef<string | undefined>(undefined)
   const homePaneResizeRef = useRef<{ side: HomePane; startX: number; startWidth: number; pointerId: number } | undefined>(undefined)
+  const browserPaneResizeRef = useRef<{ startX: number; startWidth: number; pointerId: number } | undefined>(undefined)
   const promptCommands = useMemo(() => buildSkillCommands(availableSkills), [availableSkills])
   const composerProviderNames = useMemo(
     () => new Map((snapshot?.providers ?? []).map((provider) => [provider.id, provider.name])),
@@ -597,8 +612,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         const user = key === undefined ? undefined : userMessages.get(key)
         if (user === undefined) continue
         const runRect = run.getBoundingClientRect()
-        const userRect = user.getBoundingClientRect()
-        const guideTop = userRect.top + userRect.height / 2 - runRect.top
+        const guideTop = lastTextLineCenter(user) - runRect.top
         run.style.setProperty('--reply-guide-top', `${Math.round(guideTop)}px`)
       }
     }
@@ -784,21 +798,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     }
   }
 
-  async function clearWorkingDirectory(): Promise<void> {
-    if (workingDirectory === undefined) return
-    try {
-      if (activeSessionId === undefined) {
-        setWorkingDirectory(undefined)
-        return
-      }
-      const session = await window.barn.sessions.clearWorkingDirectory(activeSessionId)
-      setWorkingDirectory(undefined)
-      setSessions((current) => upsertSession(current, session))
-    } catch (reason) {
-      setError(errorMessage(reason, t))
-    }
-  }
-
   function acknowledgeRoutine(routineId: string): void {
     if (routineNotifications.some((notification) => notification.id === routineId)) {
       void window.barn.routines.acknowledge(routineId)
@@ -842,23 +841,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     message?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
-  async function chooseWorkingDirectory(): Promise<void> {
-    try {
-      const selected = await window.barn.sessions.chooseDirectory()
-      if (selected === undefined) return
-      if (activeSessionId === undefined) {
-        setWorkingDirectory(selected)
-        return
-      }
-      const session = await window.barn.sessions.setWorkingDirectory(activeSessionId, selected)
-      setWorkingDirectory(session.workingDirectory)
-      setSessions((current) => upsertSession(current, session))
-    } catch (reason) {
-      setError(errorMessage(reason, t))
-    }
-  }
-
-
   async function toggleBrowser(): Promise<void> {
     try {
       const state = browserOpen
@@ -866,16 +848,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         : await window.barn.browser.open()
       setBrowserState(state)
       setBrowserOpen(state.open)
-    } catch (reason) {
-      setError(errorMessage(reason, t))
-    }
-  }
-
-  async function closeBrowser(): Promise<void> {
-    try {
-      const state = await window.barn.browser.close()
-      setBrowserState(state)
-      setBrowserOpen(false)
     } catch (reason) {
       setError(errorMessage(reason, t))
     }
@@ -1096,6 +1068,24 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const displayLiveParts = liveParts
   const rightPanelOpen = browserOpen || utilityOpen
 
+  useLayoutEffect(() => {
+    if (!rightPanelOpen) return
+    const shell = workspaceShellRef.current
+    if (shell === null) return
+    const syncWidth = (): void => {
+      setBrowserPaneWidth((current) => {
+        const requestedWidth = current ?? Math.round(shell.clientWidth * 0.58)
+        const nextWidth = clampBrowserPaneWidth(requestedWidth, shell.clientWidth)
+        return current === nextWidth ? current : nextWidth
+      })
+    }
+    syncWidth()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncWidth)
+    observer.observe(shell)
+    return () => observer.disconnect()
+  }, [rightPanelOpen])
+
   useEffect(() => {
     if (!homeTourRequested || view !== 'conversation' || rightPanelOpen) return
     let disposed = false
@@ -1130,10 +1120,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     setView('conversation')
     setHomeTourRequested(true)
   }
-  const activeSessionIsArchived = activeSession?.archivedAt !== undefined
-  const workingDirectoryLabel = workingDirectory === undefined
-    ? t('conversation.chooseWorkingDirectory')
-    : workingDirectory.split(/[\\/]/).filter(Boolean).at(-1) ?? workingDirectory
   const pendingApprovals = approvals.filter((approval) => approval.status === 'pending')
   const browserApproval = pendingApprovals.find((approval) => approval.title === 'Approve browser action')
   const conversationApprovals = pendingApprovals.filter((approval) => (
@@ -1164,6 +1150,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       quote: notification.quote,
       ...(notification.prompt === undefined ? {} : { prompt: notification.prompt }),
       sourceLabel: notification.sourceLabel,
+      provider: notification.provider,
       deliveredAt: notification.createdAt,
     })),
     ...routineMessages,
@@ -1373,6 +1360,62 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     setHomePaneWidths((current) => ({ ...current, [side]: DEFAULT_HOME_PANE_WIDTHS[side] }))
   }
 
+  function beginBrowserPaneResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return
+    const shell = workspaceShellRef.current
+    if (shell === null) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const startWidth = clampBrowserPaneWidth(
+      browserPaneWidth ?? Math.round(shell.clientWidth * 0.58),
+      shell.clientWidth,
+    )
+    browserPaneResizeRef.current = {
+      startX: event.clientX,
+      startWidth,
+      pointerId: event.pointerId,
+    }
+    setBrowserPaneWidth(startWidth)
+    setResizingBrowserPane(true)
+  }
+
+  function moveBrowserPaneResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = browserPaneResizeRef.current
+    const shell = workspaceShellRef.current
+    if (active === undefined || shell === null || active.pointerId !== event.pointerId) return
+    const nextWidth = clampBrowserPaneWidth(
+      active.startWidth - (event.clientX - active.startX),
+      shell.clientWidth,
+    )
+    setBrowserPaneWidth((current) => current === nextWidth ? current : nextWidth)
+  }
+
+  function finishBrowserPaneResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    const active = browserPaneResizeRef.current
+    if (active === undefined || active.pointerId !== event.pointerId) return
+    browserPaneResizeRef.current = undefined
+    setResizingBrowserPane(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  function nudgeBrowserPane(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const shell = workspaceShellRef.current
+    if (shell === null) return
+    const delta = event.key === 'ArrowLeft' ? 16 : -16
+    const currentWidth = browserPaneWidth ?? DEFAULT_BROWSER_PANE_WIDTH
+    setBrowserPaneWidth(clampBrowserPaneWidth(currentWidth + delta, shell.clientWidth))
+  }
+
+  function resetBrowserPane(): void {
+    const shell = workspaceShellRef.current
+    const shellWidth = shell?.clientWidth ?? window.innerWidth
+    setBrowserPaneWidth(clampBrowserPaneWidth(Math.round(shellWidth * 0.58), shellWidth))
+  }
+
   const appShellClassName = [
     'app-shell',
     'secretary-shell',
@@ -1390,6 +1433,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         '--home-tasks-width': `${homePaneWidths.tasks}px`,
       } as CSSProperties)
     : undefined
+  const workspaceShellStyle = rightPanelOpen && browserPaneWidth !== undefined
+    ? ({ '--browser-pane-width': `${browserPaneWidth}px` } as CSSProperties)
+    : undefined
 
   const navItems: DockItem[] = [
     {
@@ -1400,31 +1446,12 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       onClick: () => setView('conversation'),
     },
     {
-      icon: <Inbox size="1em" aria-hidden="true" />,
-      label: t('navigation.inbox'),
-      badge: needsYouCount > 0 ? <span className="task-nav-count">{needsYouCount}</span> : undefined,
-      className: 'app-rail-button task-nav-button',
-      onClick: () => setView('tasks'),
-    },
-    {
       icon: <ListTodo size="1em" aria-hidden="true" />,
       label: t('navigation.tasks'),
+      badge: needsYouCount > 0 ? <span className="task-nav-count">{needsYouCount}</span> : undefined,
       active: view === 'tasks' || view === 'task-detail',
-      className: 'app-rail-button nav-tasks',
+      className: 'app-rail-button task-nav-button nav-tasks',
       onClick: () => setView('tasks'),
-    },
-    {
-      icon: <Folder size="1em" aria-hidden="true" />,
-      label: t('navigation.files'),
-      className: 'app-rail-button nav-files',
-      onClick: () => void chooseWorkingDirectory(),
-    },
-    {
-      icon: <LayoutGrid size="1em" aria-hidden="true" />,
-      label: t('navigation.apps'),
-      active: view === 'settings',
-      className: 'app-rail-button nav-apps',
-      onClick: () => setView('settings'),
     },
     {
       icon: <Plug size="1em" aria-hidden="true" />,
@@ -1449,7 +1476,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             aria-haspopup="menu"
             onClick={() => setAccountOpen(!accountOpen)}
           >
-            <span className="account-avatar">BA</span>
+            <span className="account-avatar">{userInitial(userName)}</span>
           </Button>
           <div
             id="account-panel"
@@ -1459,14 +1486,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             aria-hidden={!accountOpen}
             inert={!accountOpen}
           >
-            <div className="account-summary">
-              <span>{t('sidebar.workspace')}</span>
-              <strong>{t('sidebar.localWorkspace')}</strong>
-              <small>{t('sidebar.localOnly')}</small>
-            </div>
-            <Button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountOpen(false); setLocalSourcesOpen(true) }}>
-              <Folder size={14} /><span>{t('sidebar.localSources')}</span>
-            </Button>
             <Button className="account-menu-item" type="button" role="menuitem" onClick={replayHomeTour}>
               <Sparkles size={14} /><span>{t('homeTour.replay')}</span>
             </Button>
@@ -1482,22 +1501,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           <kbd>{commandKey} K</kbd>
         </Button>
         <div className="app-topbar-actions">
-          {!rightPanelOpen && (
-            <TooltipButton
-              className="icon-button secretary-action browser-toggle"
-              label={t('browser.open')}
-              aria-pressed={false}
-              onClick={() => void toggleBrowser()}
-            >
-              <Globe2 size={15} />
-            </TooltipButton>
-          )}
           <TooltipButton
-            className="icon-button secretary-action"
-            label={t('sidebar.settings')}
-            onClick={() => setView('settings')}
+            className={browserOpen ? 'icon-button secretary-action browser-toggle active' : 'icon-button secretary-action browser-toggle'}
+            label={browserOpen ? t('browser.close') : t('browser.open')}
+            aria-pressed={browserOpen}
+            onClick={() => void toggleBrowser()}
           >
-            <Clock3 size={15} />
+            <Globe2 size={15} />
           </TooltipButton>
         </div>
       </header>
@@ -1523,7 +1533,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
 
       </aside>
 
-      <div className={workspaceShellClassName} data-testid="workspace-shell">
+      <div
+        ref={workspaceShellRef}
+        className={workspaceShellClassName}
+        data-testid="workspace-shell"
+        data-resizing={resizingBrowserPane}
+        style={workspaceShellStyle}
+      >
         <main className="workspace">
         <div className={workspaceBodyClassName} style={homeLayoutStyle}>
           {view === 'plugins' ? (
@@ -1584,7 +1600,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                 {conversationIdle ? (
                   <div className="secretary-empty-state">
                     <span className="secretary-presence" aria-hidden="true">
-                      <Sparkles size={21} />
+                      <BarnMark size={48} />
                     </span>
                     <h1>{t('conversation.heroTitle')}</h1>
                     <p>{t('conversation.heroSubtitle')}</p>
@@ -1718,36 +1734,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                   busyApprovalId={busyApprovalId}
                   onResolve={(approval, decision) => void resolveTaskApproval(approval, decision)}
                 />
-                <div className={workingDirectory === undefined ? 'composer-project composer-project-empty' : 'composer-project'}>
-                  {workingDirectory === undefined ? (
-                    <span className="composer-project-icon">
-                      <Folder size={13} />
-                    </span>
-                  ) : (
-                    <Button
-                      className="composer-project-icon composer-project-delete"
-                      type="button"
-                      disabled={activeSessionIsArchived}
-                      aria-label={t('conversation.clearWorkingDirectory')}
-                      title={t('conversation.clearWorkingDirectory')}
-                      onClick={() => void clearWorkingDirectory()}
-                    >
-                      <Folder className="folder-icon" size={13} />
-                      <Trash2 className="delete-icon" size={13} />
-                    </Button>
-                  )}
-                  <Button
-                    className="composer-project-picker"
-                    type="button"
-                    disabled={activeSessionIsArchived}
-                    title={workingDirectory ?? t('conversation.managedWorkspace')}
-                    aria-label={t('conversation.chooseWorkingDirectory')}
-                    onClick={() => void chooseWorkingDirectory()}
-                  >
-                    <span>{workingDirectoryLabel}</span>
-                    <ChevronDown size={12} />
-                  </Button>
-                </div>
                 <PromptBar
                   addLabel={t('conversation.attach')}
                   ariaLabel={t('conversation.messageBarn')}
@@ -1867,7 +1853,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         <BrowserPanel
           state={browserState}
           onBack={() => browserHistory('back')}
-          onClose={closeBrowser}
           onForward={() => browserHistory('forward')}
           onNavigate={navigateBrowser}
           onReload={reloadBrowser}
@@ -1895,6 +1880,31 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           onError={(message) => setError(message)}
         />
       )}
+      {rightPanelOpen && (
+        <div
+          className="home-pane-divider browser-pane-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('secretary.resizeBrowser')}
+          aria-valuemin={BROWSER_PANE_LIMITS.min}
+          aria-valuemax={BROWSER_PANE_LIMITS.max}
+          aria-valuenow={browserPaneWidth ?? DEFAULT_BROWSER_PANE_WIDTH}
+          data-testid="browser-pane-divider"
+          data-resizing={resizingBrowserPane}
+          tabIndex={0}
+          title={t('secretary.resizePane')}
+          onPointerDown={beginBrowserPaneResize}
+          onPointerMove={moveBrowserPaneResize}
+          onPointerUp={finishBrowserPaneResize}
+          onPointerCancel={finishBrowserPaneResize}
+          onDoubleClick={resetBrowserPane}
+          onKeyDown={nudgeBrowserPane}
+        >
+          <span className="home-pane-divider-line" aria-hidden="true" />
+          <span className="home-pane-divider-grip" aria-hidden="true" />
+          <span className="home-pane-divider-tooltip" aria-hidden="true">{t('secretary.resizePane')}</span>
+        </div>
+      )}
       </div>
 
       <CommandPalette
@@ -1908,7 +1918,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         }}
       />
 
-      {localSourcesOpen && <SourceSettings onClose={() => setLocalSourcesOpen(false)} />}
       <AppToaster />
     </div>
   )
@@ -1948,6 +1957,18 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`
   if (bytes < 1_024 * 1_024) return `${Math.round(bytes / 1_024)} KB`
   return `${Math.round(bytes / (1_024 * 1_024) * 10) / 10} MB`
+}
+
+function lastTextLineCenter(message: HTMLElement): number {
+  const copy = message.querySelector<HTMLElement>('.message-copy')
+  const target = copy ?? message
+  const range = document.createRange()
+  range.selectNodeContents(target)
+  const lines = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+  const lastLine = lines.at(-1)
+  if (lastLine !== undefined) return lastLine.top + lastLine.height / 2
+  const rect = target.getBoundingClientRect()
+  return rect.top + rect.height / 2
 }
 
 function mergeVisibleMessageSnapshots(current: VisibleMessage[], incoming: VisibleMessage[]): VisibleMessage[] {

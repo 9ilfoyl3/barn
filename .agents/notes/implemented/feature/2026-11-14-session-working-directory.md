@@ -8,7 +8,7 @@ The composer previously showed a non-interactive agent identity chip, while ever
 
 ## Decision
 
-Each Session stores an optional working directory. The folder chip above the composer is now the directory selector. Selecting a folder for an existing Session persists it immediately; a new Session carries the selection into its first prompt.
+Each Session stores an optional working directory. The composer folder chip that originally exposed this value is removed: file access is now represented by the Prompt Bar access-mode control, and new composer sessions use the access mode's user-file scope instead of asking for a project folder. Sessions and tasks can still carry a working directory through the API for existing-session compatibility, terminal context, and relative-path execution.
 
 When a working directory is present:
 
@@ -19,7 +19,7 @@ When a working directory is present:
 
 Attachment selection now reuses the same floating-layer transition and elevation system as the model picker. The menu has one primary `Files and folders` action, matching the Codex-style Add menu and leaving room for future add actions. Folders are recursively copied into the Session attachment directory, stored in the transcript as directory attachments, and displayed with folder icons. Selected attachments use a horizontal card rail: folders, images, PDFs, office documents, spreadsheets, presentations, archives, text, and code each receive a distinct icon and tint. Image attachments request a bounded thumbnail from the Host. Text, Markdown, CSV, JSON, and code attachments request a bounded UTF-8 text preview of at most 8KB. PDF uses PDF.js to extract first-page text, while DOCX/PPTX/XLSX use ZIP + OOXML extraction for the document body, first slides, or first worksheet. Office previews have a 50MB input cap. Every preview-capable card shows a skeleton placeholder while loading; legacy binary Office formats and unsupported content fall back to a type icon. The preview endpoint only reads inside the managed attachment store.
 
-The previous green-dot `Local workspace` label beside Attach is removed. The working-directory chip carries that context instead. Its folder icon becomes a delete affordance on hover; clicking clears the current working directory. The chip sits above the composer with an 8px bottom gap, keeping it clear of attachment chips and input text.
+The previous green-dot `Local workspace` label beside Attach and the later working-directory chip above the composer are both removed. The access-mode chip owns the current user-file scope disclosure. A persisted working directory remains available to execution paths that receive one, but it is no longer presented as a composer setup step.
 
 ## Alternatives considered
 
@@ -36,5 +36,5 @@ The previous green-dot `Local workspace` label beside Attach is removed. The wor
 - Users can work against real local folders rather than only copied files.
 - Session summaries and tool execution share one working-directory value.
 - Folder attachments are snapshots copied into the managed attachment area.
-- Selecting a broad directory intentionally grants Agent read/write access inside that root, except for Barn's credential deny-list.
-- Changing a working directory affects subsequent turns; earlier tool results keep their original paths.
+- A persisted working directory, when supplied by a task or existing session, grants Agent read/write access inside that root except for Barn's credential deny-list.
+- Working-directory changes affect subsequent turns; earlier tool results keep their original paths.

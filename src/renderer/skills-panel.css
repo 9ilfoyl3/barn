@@ -73,61 +73,21 @@
   display: none;
 }
 
-.skills-outline-button,
-.skills-primary-button {
-  display: inline-flex;
-  min-height: 31px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 8px;
-  padding: 0 12px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 10px;
-  font-weight: 540;
+.skills-toolbar-actions .beui-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
-.skills-outline-button {
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  color: var(--text-dim);
+.skills-spin {
+  animation: skills-spin 900ms linear infinite;
 }
 
-.skills-outline-button:hover:not(:disabled) {
-  background: var(--panel-raised);
-  color: var(--text);
+@keyframes skills-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.skills-outline-button:active:not(:disabled),
-.skills-primary-button:active:not(:disabled) {
-  background: var(--panel-strong);
-}
-
-.skills-outline-button.danger {
-  color: var(--danger);
-}
-
-.skills-primary-button {
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line-strong));
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
-  color: var(--accent);
-}
-
-.skills-primary-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-}
-
-.skills-outline-button:disabled,
-.skills-primary-button:disabled {
-  border-color: var(--line);
-  background: var(--disabled-surface);
-  color: var(--text-faint);
-  cursor: not-allowed;
-}
-
-.skills-outline-button:focus-visible,
-.skills-primary-button:focus-visible,
 .skill-category-pill:focus-visible,
 .skill-row-open:focus-visible,
 .skill-dialog-close:focus-visible {
@@ -488,9 +448,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .skills-spin {
+    animation: none;
+  }
+
   .skill-category-pill,
-  .skills-outline-button,
-  .skills-primary-button,
   .skill-row,
   .skill-switch > span,
   .skill-switch > span::after {

@@ -3460,14 +3460,14 @@ select:focus-visible {
   right: 0;
   bottom: 58px;
   left: 0;
-  z-index: 12;
+  z-index: 100;
   border: 1px solid light-dark(rgba(20, 20, 18, 0.1), rgba(255, 255, 255, 0.1));
   border-radius: 12px;
   background: var(--panel);
   box-shadow:
     0 -4px 12px light-dark(rgba(20, 20, 18, 0.08), rgba(0, 0, 0, 0.2)),
     0 -1px 2px light-dark(rgba(20, 20, 18, 0.05), rgba(0, 0, 0, 0.12));
-  padding: 14px;
+  padding: 8px;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -3491,35 +3491,6 @@ select:focus-visible {
     visibility 0s;
 }
 
-.account-summary {
-  border-bottom: 1px solid var(--line);
-  padding: 2px 2px 10px;
-}
-
-.account-summary > span,
-.account-summary > small {
-  display: block;
-  color: var(--text-faint);
-  font-size: 9px;
-}
-
-.account-summary > span {
-  font-family: "JetBrains Mono Variable", monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.account-popover strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  font-weight: 590;
-}
-
-.account-summary > small {
-  margin-top: 2px;
-}
-
 .account-menu-item {
   display: flex;
   width: 100%;
@@ -3538,6 +3509,10 @@ select:focus-visible {
 
 .account-menu-item {
   margin-top: 6px;
+}
+
+.account-popover > .account-menu-item:first-child {
+  margin-top: 0;
 }
 
 .account-menu-item:hover,
@@ -3620,7 +3595,6 @@ select:focus-visible {
 .new-session-button,
 .task-nav-button,
 .context-chip,
-.composer-project,
 .composer-model,
 .model-picker-menu-row,
 .model-option,
@@ -3636,14 +3610,6 @@ select:focus-visible {
 .message-attachment,
 .tool-group-summary {
   border-radius: var(--radius-pill);
-}
-
-.composer-project-icon {
-  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-}
-
-.composer-project-picker {
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
 }
 
 .barn-prompt-input,

@@ -69,7 +69,7 @@ test('streams a multi-turn conversation with attachments', async () => {
     await page.getByRole('button', { name: 'Attach', exact: true }).click()
     const attachMenu = page.getByRole('listbox', { name: 'Files and folders' })
     await attachMenu.getByRole('option', { name: /Files and folders/ }).click()
-    await expect(page.locator('.prompt-bar__chip')).toContainText('contract.pdf')
+    await expect(page.locator('.prompt-bar__field .attachment-card')).toContainText('contract.pdf')
     expect(await page.evaluate(() => window.barn.sessions.list())).toHaveLength(0)
 
     const composer = page.getByLabel('Message Barn')
@@ -124,7 +124,7 @@ test('streams a multi-turn conversation with attachments', async () => {
 })
 
 
-test('selects a working directory and attaches a folder', async () => {
+test('attaches files and folders without a working-folder selector', async () => {
   let modelCalls = 0
   const server = await startMockModelServer(() => (
     modelCalls++ === 0 ? routerTaskDecision('Inspect the attached folder.') : 'Folder inspected.'
@@ -133,16 +133,11 @@ test('selects a working directory and attaches a folder', async () => {
   if (address === null || typeof address === 'string') throw new Error('Mock server did not bind')
   const baseUrl = `http://127.0.0.1:${address.port}/v1`
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-workspace-e2e-'))
-  const workingDirectory = join(userData, 'selected-project')
   const attachmentFolder = join(userData, 'reference-folder')
   const pdfPath = join(userData, 'document.pdf')
   const imagePath = join(userData, 'preview.png')
   const textPath = join(userData, 'notes.md')
-  await Promise.all([
-    mkdir(workingDirectory, { recursive: true }),
-    mkdir(attachmentFolder, { recursive: true }),
-  ])
-  await writeFile(join(workingDirectory, 'notes.txt'), 'working directory notes')
+  await mkdir(attachmentFolder, { recursive: true })
   await writeFile(join(attachmentFolder, 'reference.txt'), 'reference folder content')
   await writeFile(pdfPath, '%PDF-1.4 test')
   await writeFile(imagePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
@@ -186,18 +181,14 @@ test('selects a working directory and attaches a folder', async () => {
 
     await app.evaluate(({ dialog }, paths) => {
       dialog.showOpenDialog = (async (_window: unknown, options: { title?: string }) => {
-        if (options.title === 'Choose current working directory') {
-          return { canceled: false, filePaths: [paths.working] }
-        }
         if (options.title === 'Add files and folders') {
           return { canceled: false, filePaths: [paths.attachment, paths.pdf, paths.image, paths.text] }
         }
         return { canceled: true, filePaths: [] }
       }) as typeof dialog.showOpenDialog
-    }, { working: workingDirectory, attachment: attachmentFolder, pdf: pdfPath, image: imagePath, text: textPath })
+    }, { attachment: attachmentFolder, pdf: pdfPath, image: imagePath, text: textPath })
 
-    await page.getByRole('button', { name: 'Files' }).click()
-    await expect(page.locator('.composer-project')).toContainText('selected-project')
+    await expect(page.getByRole('button', { name: 'Choose working folder' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Attach', exact: true }).click()
     const addMenu = page.getByRole('listbox', { name: 'Files and folders' })
     await expect(addMenu).toBeVisible()
@@ -209,18 +200,12 @@ test('selects a working directory and attaches a folder', async () => {
     await page.waitForTimeout(250)
     await page.screenshot({ path: 'test-results/barn-composer-add-menu.png', fullPage: true })
     await addMenu.getByRole('option', { name: /Files and folders/ }).click()
-    const attachmentChips = page.locator('.prompt-bar__chip')
-    await expect(attachmentChips).toHaveCount(4)
-    await expect(attachmentChips).toContainText(['reference-folder', 'document.pdf', 'preview.png', 'notes.md'])
+    const attachmentCards = page.locator('.prompt-bar__field .attachment-card')
+    await expect(attachmentCards).toHaveCount(4)
+    await expect(attachmentCards).toContainText(['reference-folder', 'document.pdf', 'preview.png', 'notes.md'])
     await expect(addMenu).toHaveCount(0)
     await page.waitForTimeout(250)
-    const composerAlignment = await page.evaluate(() => {
-      const workspace = document.querySelector('.composer-project')!.getBoundingClientRect()
-      const composer = document.querySelector('.prompt-bar')!.getBoundingClientRect()
-      return { bottomGap: composer.top - workspace.bottom }
-    })
-    expect(composerAlignment.bottomGap).toBeCloseTo(8, 0)
-    await page.screenshot({ path: 'test-results/barn-composer-directory.png', fullPage: true })
+    await page.screenshot({ path: 'test-results/barn-composer-attachments.png', fullPage: true })
 
     const composer = page.getByLabel('Message Barn')
     await composer.fill('Inspect the attached folder.')
@@ -230,7 +215,7 @@ test('selects a working directory and attaches a folder', async () => {
     await expect(page.locator('.task-detail-page')).toContainText('Folder inspected.')
 
     const sessions = await page.evaluate(() => window.barn.sessions.list())
-    expect(sessions[0]?.workingDirectory).toBe(workingDirectory)
+    expect(sessions[0]?.workingDirectory).toBeUndefined()
     const events = await page.evaluate((sessionId) => window.barn.sessions.getEvents(sessionId), sessions[0]!.id)
     const userEvent = events.find((event) => (
       event.type === 'agent.message'
@@ -248,12 +233,6 @@ test('selects a working directory and attaches a folder', async () => {
     const attachmentPath = (userEvent.data as { attachments: Array<{ path: string; name: string }> })
       .attachments.find((attachment) => attachment.name === 'reference-folder')!.path
     expect(await readFile(join(attachmentPath, 'reference.txt'), 'utf8')).toBe('reference folder content')
-
-    await page.getByRole('button', { name: 'Home' }).click()
-    await page.locator('.composer-project').hover()
-    await expect(page.locator('.composer-project .delete-icon')).toBeVisible()
-    await page.getByRole('button', { name: 'Clear current working directory' }).click()
-    await expect(page.locator('.composer-project')).toBeHidden()
   } finally {
     await app.close()
     await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)))

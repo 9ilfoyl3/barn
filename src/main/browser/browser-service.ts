@@ -352,6 +352,7 @@ export class BrowserService {
       },
     })
     view.setBackgroundColor('#ffffff')
+    view.setBorderRadius(16)
     view.setVisible(false)
     const tab: BrowserTab = {
       id: randomUUID(),

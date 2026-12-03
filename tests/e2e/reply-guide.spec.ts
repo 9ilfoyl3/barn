@@ -26,7 +26,7 @@ test('draws one continuous guide for consecutive replies and quotes the lower qu
     await page.evaluate(async () => {
       await window.barn.threads.appendMessage({
         role: 'user',
-        content: '查出门天气',
+        content: '帮我查一下明天早上从南京出门去上海虹桥站的天气情况，并告诉我需要穿什么衣服、是否要带伞，以及路上大概要多久。',
         metadata: { routerRequestId: 'guide-r1' },
       })
       await window.barn.threads.appendMessage({
@@ -59,6 +59,15 @@ test('draws one continuous guide for consecutive replies and quotes the lower qu
       const run = document.querySelector<HTMLElement>('.assistant-reply-run')
       const guideStyle = run === null ? null : getComputedStyle(run, '::before')
       const guideLeft = guideStyle === null ? 0 : Number.parseFloat(guideStyle.left)
+      const firstUserCopy = users[0]?.querySelector<HTMLElement>('.message-copy')
+      let lastUserLineCenter = 0
+      if (firstUserCopy != null) {
+        const range = document.createRange()
+        range.selectNodeContents(firstUserCopy)
+        const lines = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+        const lastLine = lines.at(-1)
+        if (lastLine !== undefined) lastUserLineCenter = lastLine.top + lastLine.height / 2
+      }
       return {
         firstBottom: bubbles[0]?.getBoundingClientRect().bottom ?? 0,
         quoteTop: quote?.getBoundingClientRect().top ?? 0,
@@ -72,6 +81,7 @@ test('draws one continuous guide for consecutive replies and quotes the lower qu
         guideTop: guideStyle === null ? 0 : Number.parseFloat(guideStyle.top),
         runTop: run?.getBoundingClientRect().top ?? 0,
         firstUserCenter: (users[0]?.getBoundingClientRect().top ?? 0) + (users[0]?.getBoundingClientRect().height ?? 0) / 2,
+        lastUserLineCenter,
         sourceMessageKey: run?.dataset.sourceMessageKey,
         firstUserKey: users[0]?.dataset.messageKey,
       }
@@ -82,7 +92,8 @@ test('draws one continuous guide for consecutive replies and quotes the lower qu
     expect(placement.quoteLeft - (placement.runLeft + placement.guideLeft + placement.guideWidth)).toBeGreaterThanOrEqual(3.5)
     expect(placement.guideWidth).toBeGreaterThanOrEqual(2)
     expect(placement.sourceMessageKey).toBe(placement.firstUserKey)
-    expect(Math.abs(placement.runTop + placement.guideTop - placement.firstUserCenter)).toBeLessThanOrEqual(1)
+    expect(placement.lastUserLineCenter).toBeGreaterThan(placement.firstUserCenter)
+    expect(Math.abs(placement.runTop + placement.guideTop - placement.lastUserLineCenter)).toBeLessThanOrEqual(1)
 
     await page.waitForTimeout(220)
     await page.screenshot({ path: 'test-results/barn-reply-guide.png', fullPage: true })

@@ -162,8 +162,8 @@
   position: relative;
   z-index: 1;
   display: block;
-  width: fit-content;
-  max-width: min(628px, 100%);
+  width: 100%;
+  max-width: none;
 }
 
 .task-detail-actor-avatar {
@@ -183,20 +183,20 @@
 }
 
 .task-detail-actor-router .task-detail-actor-avatar {
-  border: 1px solid color-mix(in srgb, var(--line-strong) 72%, transparent);
+  border: 1px solid color-mix(in srgb, #4f5fd6 28%, var(--line));
   border-radius: 5px;
-  background: var(--panel-raised);
-  color: var(--text);
+  background: color-mix(in srgb, #4f5fd6 12%, var(--panel-raised));
+  color: #4f5fd6;
 }
 
 .task-detail-actor-worker .task-detail-actor-avatar {
-  background: var(--text);
-  color: var(--panel);
+  background: #4f5fd6;
+  color: #f7f7f2;
 }
 
 .task-detail-actor-copy {
   display: flex;
-  width: fit-content;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   flex-direction: column;
@@ -206,7 +206,7 @@
 .task-detail-actor-name {
   min-height: 16px;
   margin-bottom: 2px;
-  padding-left: 13px;
+  padding-left: 0;
   color: var(--text-faint);
   font-size: 11px;
   font-weight: 450;
@@ -216,13 +216,13 @@
 .task-detail-actor-copy > .chat-message.assistant {
   position: relative;
   z-index: 1;
-  width: fit-content;
-  max-width: min(600px, 100%);
+  width: 100%;
+  max-width: none;
   margin: 0;
   border: 0;
-  border-radius: var(--assistant-bubble-radius);
-  background: var(--assistant-bubble-bg);
-  padding: 10px 13px;
+  border-radius: 0;
+  background: var(--panel);
+  padding: 0;
 }
 
 .task-detail-actor-copy .conversation-parts {
@@ -448,8 +448,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 999px;
-  background: var(--text);
-  color: var(--panel);
+  background: #4f5fd6;
+  color: #f7f7f2;
   font-size: 8px;
   font-weight: 720;
   font-style: normal;

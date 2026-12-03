@@ -34,6 +34,19 @@
   color: var(--text);
 }
 
+.beui-button[data-beui-variant="primary"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+.beui-button[data-beui-variant="secondary"]:hover:not(:disabled),
+.beui-button[data-beui-variant="outline"]:hover:not(:disabled) {
+  background: var(--panel-raised);
+}
+
+.beui-button[data-beui-variant="ghost"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
 :where(.beui-button[data-tone="danger"]) {
   border-color: color-mix(in srgb, var(--danger) 32%, var(--line));
   color: var(--danger);

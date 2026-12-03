@@ -1,92 +1,12 @@
 /* Hallmark · page: Barn Desktop composer workspace · genre: modern-minimal · theme: barn-native · redesign: extend · scope: component · built: the project */
 /* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V3 · weakest: V, the existing composer and model-menu system are intentionally reused */
 
-.composer-project {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  width: fit-content;
-  max-width: min(520px, calc(100% - 32px));
-  min-height: 32px;
-  align-items: center;
-  margin: 0 0 8px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  color: var(--text-dim);
-  box-shadow: var(--card-shadow);
-}
-
-.composer-project:hover {
-  border-color: var(--line-strong);
-  background: var(--panel);
-  color: var(--text);
-}
-
-.composer-project-icon {
-  display: grid;
-  width: 30px;
-  min-height: 30px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 0;
-  border-radius: 7px 0 0 7px;
-  background: transparent;
-  color: var(--text-faint);
-}
-
-button.composer-project-icon {
-  cursor: pointer;
-}
-
-.composer-project-delete .delete-icon {
-  display: none;
-}
-
-.composer-project:hover .composer-project-delete .folder-icon {
-  display: none;
-}
-
-.composer-project:hover .composer-project-delete .delete-icon {
-  display: block;
-  color: var(--danger);
-}
-
-.composer-project-picker {
-  display: flex;
-  min-width: 0;
-  min-height: 30px;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  border-radius: 0 7px 7px 0;
-  background: transparent;
-  padding: 0 12px 0 4px;
-  color: inherit;
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.composer-project-picker span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-project-picker svg {
-  flex: 0 0 auto;
-}
-
-.composer-project-icon:focus-visible,
-.composer-project-picker:focus-visible,
 .context-chip:focus-visible,
 .composer-add-menu button:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
   outline-offset: 2px;
 }
 
-.composer-project-icon:disabled,
-.composer-project-picker:disabled,
 .context-chip:disabled,
 .composer-add-menu button:disabled {
   border-color: var(--line);
