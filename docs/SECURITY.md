@@ -11,7 +11,7 @@
 ## Local capabilities
 
 - Shell execution uses an enforcing platform sandbox or fails closed.
-- macOS Seatbelt denies network access, writes outside managed roots, and reads from selected credential directories.
+- macOS Seatbelt denies network access, writes outside managed roots, and reads from selected credential directories. It grants metadata-only traversal on ancestor directories of authorized read roots so paths can resolve without permitting directory listing or file data outside those roots.
 - The shell environment is scrubbed of credential-like variables.
 - File tools resolve real paths and reject traversal, symlink escape, and known secret files.
 - Workspace discovery and content search skip symlinks, known secret paths, `.git`, `node_modules`, and entries ignored by the workspace-root `.gitignore`; results are bounded.

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import type { ShellCapability, ShellRequest, ShellResult } from './types'
 import { scrubbedShellEnvironment } from './environment'
 
@@ -33,6 +34,12 @@ export function seatbeltProfile(request: ShellRequest): string {
   const allowReads = request.policy.readRoots
     .map((root) => `  (subpath ${JSON.stringify(root)})`)
     .join('\n')
+  const allowAncestorMetadata = ancestorDirectories(request.policy.readRoots)
+    .map((path) => `  (literal ${JSON.stringify(path)})`)
+    .join('\n')
+  const ancestorMetadataRule = allowAncestorMetadata.length === 0
+    ? ''
+    : `(allow file-read-metadata\n${allowAncestorMetadata}\n)`
   const denyPaths = request.policy.denyPaths
     .map((path) => `  (subpath ${JSON.stringify(path)})`)
     .join('\n')
@@ -46,12 +53,32 @@ export function seatbeltProfile(request: ShellRequest): string {
 ${allowWrites}
 )
 (deny file-read* (subpath "/Users"))
+${ancestorMetadataRule}
 (allow file-read*
 ${allowReads}
 )
 (deny file-read* file-write*
 ${denyPaths}
 )`
+}
+
+/**
+ * Seatbelt path lookup can touch every ancestor of an authorized root even when
+ * its data remains denied. Allow metadata on those ancestors only so tools such
+ * as Git can resolve a working directory without granting directory listing or
+ * file contents outside the authorized roots.
+ */
+function ancestorDirectories(roots: readonly string[]): string[] {
+  const rootSet = new Set(roots)
+  const ancestors = new Set<string>()
+  for (const root of roots) {
+    let ancestor = dirname(root)
+    while (ancestor !== dirname(ancestor)) {
+      if (!rootSet.has(ancestor)) ancestors.add(ancestor)
+      ancestor = dirname(ancestor)
+    }
+  }
+  return [...ancestors].toSorted()
 }
 
 export async function runMacosSeatbelt(request: ShellRequest): Promise<ShellResult> {
