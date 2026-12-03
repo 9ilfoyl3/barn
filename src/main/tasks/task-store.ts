@@ -706,6 +706,15 @@ function resultAssociatedData(taskId: string): string {
 
 function normalizeContract(contract: TaskContract): TaskContract {
   return {
+    ...(contract.intent === undefined ? {} : {
+      intent: {
+        verbatimRequest: requirePromptText(contract.intent.verbatimRequest, 'Task verbatim request'),
+        resolvedGoal: requirePromptText(contract.intent.resolvedGoal, 'Task resolved goal'),
+        assumptions: contract.intent.assumptions.map((value) => requireListText(value, 'Task assumption')).slice(0, 50),
+        scopeMarkers: contract.intent.scopeMarkers.map((value) => requireListText(value, 'Task scope marker')).slice(0, 50),
+        fileMutationPolicy: requireEnum(contract.intent.fileMutationPolicy, ['read-only', 'in-place', 'new-file', 'unspecified'] as const, 'Task file mutation policy'),
+      },
+    }),
     objective: requirePromptText(contract.objective, 'Task objective'),
     deliverable: requirePromptText(contract.deliverable, 'Task deliverable'),
     constraints: contract.constraints.map((value) => requireListText(value, 'Task constraint')).slice(0, 50),
@@ -777,10 +786,13 @@ function normalizeAttachments(value: AttachmentDescriptor[]): AttachmentDescript
     if (name.length === 0 || name.length > 500) throw new Error('Task attachment name is invalid')
     if (path.length === 0 || path.length > 4_000) throw new Error('Task attachment path is invalid')
     if (!Number.isInteger(attachment.size) || attachment.size < 0) throw new Error('Task attachment size is invalid')
+    const previewPath = typeof attachment.previewPath === 'string' ? attachment.previewPath.trim() : ''
+    if (previewPath.length > 4_000) throw new Error('Task attachment preview path is invalid')
     return {
       name,
       path,
       size: attachment.size,
+      ...(previewPath === '' ? {} : { previewPath }),
       ...(attachment.kind === 'file' || attachment.kind === 'directory' ? { kind: attachment.kind } : {}),
     }
   })

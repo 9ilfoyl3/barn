@@ -18,6 +18,7 @@ import type { ThreadService } from '../threads/thread-service'
 import type { RouterStore } from './router-store'
 import type { RouterDecision, RouterDecisionEngine } from './router-decision'
 import { formatTaskBrief } from '../../shared/agent-prompts'
+import { normalizeTaskContractForIntent } from '../intent/intent-contract'
 
 const ROUTER_LEASE_MS = 10 * 60 * 1_000
 const ROUTER_CONTEXT_MESSAGE_LIMIT = 40
@@ -466,13 +467,14 @@ export class RouterService {
     return this.sessions.transaction(() => {
       const tasks = drafts.map((draft) => {
         const contextTask = draft.contextTaskId === undefined ? undefined : this.tasks.get(draft.contextTaskId)
+        const contract = normalizeTaskContractForIntent(draft.taskContract, visiblePrompt, attachments).contract
         return this.tasks.createInTransaction({
           title: draft.title,
           origin: 'user',
           status: 'queued',
           kind: 'work',
-          contract: draft.taskContract,
-          prompt: taskPrompt(draft.taskContract),
+          contract,
+          prompt: taskPrompt(contract),
           visiblePrompt,
           ...(workingDirectory === undefined ? {} : { workingDirectory }),
           ...(attachments.length === 0 ? {} : { attachments }),

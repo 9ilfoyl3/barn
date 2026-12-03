@@ -1919,3 +1919,31 @@ The implementation is complete only when all of the following are true:
 | File locked by Office/WPS | detect `file_locked`, ask user to close the app, never force overwrite |
 | Result card points to stale path | artifact event stores the actual committed path and action |
 | Large document hangs | input cap, page cap, timeout, cancellation propagation |
+
+---
+
+## Implementation Status
+
+Implemented on 2026-12-03.
+
+- Pinned OfficeCLI `1.0.163` fetch and SHA256 verification are in `scripts/fetch-officecli.ts`.
+- Typed Office tools are available to Workers.
+- In-place edits and explicit target paths are implemented.
+- Attachments preserve the original path and use a managed preview copy.
+- Durable Office artifacts project into file result cards with Open and Open file location.
+- Rendered Office pages use OfficeCLI HTML through a sandboxed Electron window.
+- Real OfficeCLI integration and Electron E2E validation pass.
+- Packaged macOS app verification confirms the binary is executable, versioned, and outside `app.asar`.
+
+
+### General intent contract follow-up
+
+The Office-specific edit policy was removed and replaced with a generic
+`IntentContract` host boundary. Router-generated Task contracts now carry the
+verbatim request, assumptions, scope markers, and file mutation policy. The Host
+strips unsupported scope expansion before persistence and requires an updated
+artifact at the attached original for in-place file edits.
+
+File artifacts are generic. `write_file`, `edit_file`, and Office mutation tools
+all emit the same file artifact contract, so completion validation is not tied
+to Office formats.

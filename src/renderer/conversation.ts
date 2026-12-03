@@ -514,6 +514,8 @@ export function parseVisibleResultCard(value: unknown): VisibleResultCard | unde
   const meta = boundedText(value.meta, 120)
   const status = boundedText(value.status, 60)
   const href = safeHttpsUrl(value.href)
+  const filePath = absolutePath(value.filePath)
+  const fileAction = value.fileAction === 'created' || value.fileAction === 'updated' ? value.fileAction : undefined
   const image = resultCardImage(value.image)
   return {
     version: 1,
@@ -524,6 +526,8 @@ export function parseVisibleResultCard(value: unknown): VisibleResultCard | unde
     ...(meta === undefined ? {} : { meta }),
     ...(status === undefined ? {} : { status }),
     ...(href === undefined ? {} : { href }),
+    ...(filePath === undefined ? {} : { filePath }),
+    ...(fileAction === undefined ? {} : { fileAction }),
     ...(image === undefined ? {} : { image }),
   }
 }
@@ -534,6 +538,12 @@ function resultCardImage(value: unknown): VisibleResultCard['image'] {
   const alt = boundedText(value.alt, 160)
   if (dataUrl === undefined || alt === undefined || !RESULT_IMAGE_PATTERN.test(dataUrl)) return undefined
   return { dataUrl, alt }
+}
+
+function absolutePath(value: unknown): string | undefined {
+  const path = boundedText(value, 4_000)
+  if (path === undefined) return undefined
+  return /^(?:[a-zA-Z]:[\\/]|\/)/.test(path) ? path : undefined
 }
 
 function safeHttpsUrl(value: unknown): string | undefined {

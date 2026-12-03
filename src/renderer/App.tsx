@@ -914,6 +914,22 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     }
   }
 
+  async function openArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.open(path)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    }
+  }
+
+  async function revealArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.reveal(path)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    }
+  }
+
   async function openResultLink(url: string): Promise<void> {
     try {
       const state = await window.barn.browser.open(url)
@@ -1278,6 +1294,8 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             <AssistantResult
               card={card}
               onOpenLink={(url) => void openResultLink(url)}
+              onOpenFile={(path) => void openArtifact(path)}
+              onRevealFile={(path) => void revealArtifact(path)}
               {...(task === undefined ? {} : { onOpenTask: () => openTask(task) })}
             />
           )
@@ -1594,6 +1612,15 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                               variant="ghost"
                             >
                               <ConversationParts parts={message.parts} role="assistant" keyPrefix={message.key} />
+                              {message.resultCard !== undefined && (
+                                <AssistantResult
+                                  card={message.resultCard}
+                                  onOpenLink={(url) => void openResultLink(url)}
+                                  onOpenFile={(path) => void openArtifact(path)}
+                                  onRevealFile={(path) => void revealArtifact(path)}
+                                  {...(task === undefined ? {} : { onOpenTask: () => openTask(task) })}
+                                />
+                              )}
                             </MessageBubble>
                           </article>
                         )

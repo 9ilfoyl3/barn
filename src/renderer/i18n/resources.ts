@@ -157,6 +157,10 @@ const en = {
     queueSummary_other: '{{count}} messages queued',
     cancelRequest: 'Cancel request',
   },
+  artifacts: {
+    open: 'Open',
+    showInFolder: 'Open file location',
+  },
   secretary: {
     today: 'Today',
     tasksTitle: 'Tasks',
@@ -1150,6 +1154,10 @@ const zhCN: TranslationSchema = {
     queueSummary_one: '{{count}} 条消息排队中',
     queueSummary_other: '{{count}} 条消息排队中',
     cancelRequest: '取消请求',
+  },
+  artifacts: {
+    open: '打开',
+    showInFolder: '打开文件位置',
   },
   secretary: {
     today: '今天',

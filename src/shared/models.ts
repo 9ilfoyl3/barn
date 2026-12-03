@@ -389,6 +389,8 @@ export interface VisibleResultCard {
   meta?: string
   status?: string
   href?: string
+  filePath?: string
+  fileAction?: 'created' | 'updated'
   image?: VisibleResultCardImage
 }
 
@@ -522,7 +524,19 @@ export interface AgentPromptOptions {
 export type DelegationAction = 'answer' | 'clarify' | 'task'
 export type DelegationRisk = 'none' | 'local_write' | 'external_write' | 'destructive'
 
+export type FileMutationPolicy = 'read-only' | 'in-place' | 'new-file' | 'unspecified'
+
+export interface TaskIntent {
+  /** The user's original request. Derived planning cannot override this. */
+  verbatimRequest: string
+  resolvedGoal: string
+  assumptions: string[]
+  scopeMarkers: string[]
+  fileMutationPolicy: FileMutationPolicy
+}
+
 export interface TaskContract {
+  intent?: TaskIntent
   objective: string
   deliverable: string
   constraints: string[]
@@ -1365,6 +1379,11 @@ export interface I18nBridge {
   getNativeLocale(): Promise<NativeLocale>
 }
 
+export interface ArtifactBridge {
+  open(path: string): Promise<void>
+  reveal(path: string): Promise<void>
+}
+
 export interface BarnBridge {
   platform: NodeJS.Platform
   getCapabilities(): Promise<RuntimeCapabilities>
@@ -1373,6 +1392,7 @@ export interface BarnBridge {
   models: ModelBridge
   browser: BrowserBridge
   terminal: TerminalBridge
+  artifacts: ArtifactBridge
   sessions: SessionBridge
   threads: ThreadBridge
   router: RouterBridge

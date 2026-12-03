@@ -4,6 +4,7 @@ import type {
   CustomProviderConfig,
   DeleteCustomProviderInput,
   AttachmentDescriptor,
+  ArtifactBridge,
   I18nBridge,
   ModelBridge,
   ModelTestInput,
@@ -109,6 +110,11 @@ const terminal: TerminalBridge = {
     ipcRenderer.on('terminal:exit', handler)
     return () => ipcRenderer.removeListener('terminal:exit', handler)
   },
+}
+
+const artifacts: ArtifactBridge = {
+  open: (path: string) => ipcRenderer.invoke('artifacts:open', path),
+  reveal: (path: string) => ipcRenderer.invoke('artifacts:reveal', path),
 }
 
 const sessions: SessionBridge = {
@@ -316,6 +322,7 @@ const api: BarnBridge = {
   models,
   browser,
   terminal,
+  artifacts,
   sessions,
   threads,
   router,

@@ -1,4 +1,5 @@
 import { cpus, freemem, loadavg, totalmem } from 'node:os'
+import { dirname } from 'node:path'
 import type {
   AgentPromptOptions,
   AttachmentDescriptor,
@@ -13,6 +14,8 @@ import type { SessionStore } from '../session/session-store'
 import type { ThreadService } from '../threads/thread-service'
 import type { TaskService } from './task-service'
 import { parseRoutineCardAnswer } from './routine-card'
+import { parseFileArtifact, type FileArtifact } from '../artifacts/file-artifacts'
+import { assessTaskIntentCompletion } from '../intent/intent-contract'
 
 export interface TaskKeeperOptions {
   maxConcurrent?: number
@@ -616,17 +619,36 @@ export class TaskKeeper {
       .filter((effect) => effect.status === 'succeeded')
       .map((effect) => `action:${effect.id}:succeeded`)
     const pendingApproval = pendingEffects.find((effect) => effect.status === 'pending_approval' && effect.approvalId !== undefined)
-    this.sessions.taskRuns.setStatus(active.runId, pendingEffects.length > 0 ? 'waiting' : 'completed')
+    const fileArtifacts = fileArtifactsForSession(this.sessions, active.workerSessionId)
+    const intentCompletion = currentTask === undefined
+      ? { required: false, satisfied: true, paths: [] }
+      : assessTaskIntentCompletion(currentTask, fileArtifacts)
+    const intentFailure = intentCompletion.required && !intentCompletion.satisfied
+      ? 'The requested in-place file edit was not completed. Barn did not accept a generated copy as the deliverable.'
+      : undefined
+    this.sessions.taskRuns.setStatus(
+      active.runId,
+      intentFailure !== undefined ? 'failed' : pendingEffects.length > 0 ? 'waiting' : 'completed',
+    )
     const result: TaskResultEnvelope = {
-      outcome: pendingEffects.length > 0
-        ? 'needs_review'
-        : failedEffects.length > 0
-          ? failedEffects.some((effect) => effect.status === 'unknown_effect') ? 'needs_review' : 'failed'
-          : 'completed',
-      summary: final.summary || answer.text,
-      artifacts: taskArtifacts(this.tasks.list().find((task) => task.id === taskId)),
+      outcome: intentFailure !== undefined
+        ? 'failed'
+        : pendingEffects.length > 0
+          ? 'needs_review'
+          : failedEffects.length > 0
+            ? failedEffects.some((effect) => effect.status === 'unknown_effect') ? 'needs_review' : 'failed'
+            : 'completed',
+      summary: intentFailure === undefined
+        ? final.summary || answer.text
+        : `${final.summary || answer.text}
+
+${intentFailure}`,
+      artifacts: taskArtifacts(currentTask, fileArtifacts),
       evidenceRefs: [`session:${active.workerSessionId}:event:${answer.eventId}`],
-      limitations: failedEffects.flatMap((effect): string[] => effect.lastError === undefined ? [] : [effect.lastError]),
+      limitations: [
+        ...failedEffects.flatMap((effect): string[] => effect.lastError === undefined ? [] : [effect.lastError]),
+        ...(intentFailure === undefined ? [] : [intentFailure]),
+      ],
       externalEffectReceipts: [
         ...new Set([
           ...succeededReceipts,
@@ -738,6 +760,21 @@ export class TaskKeeper {
     const task = this.tasks.list().find((candidate) => candidate.id === taskId)
     if (task === undefined || result.summary.trim().length === 0) return
     const routerRequestId = this.routerRequestIdForTask(taskId)
+    const fileArtifacts = fileArtifactsForSession(this.sessions, sessionId)
+    const primaryFileArtifact = fileArtifacts.at(-1)
+    const resultCard = primaryFileArtifact === undefined
+      ? undefined
+      : {
+          version: 1 as const,
+          kind: 'file' as const,
+          title: primaryFileArtifact.title,
+          description: primaryFileArtifact.action === 'updated'
+            ? 'Updated the original file.'
+            : 'Created the requested file.',
+          meta: dirname(primaryFileArtifact.path),
+          filePath: primaryFileArtifact.path,
+          fileAction: primaryFileArtifact.action,
+        }
     this.threads?.appendMessage({
       clientMessageId: `task-result:${taskId}:${sessionEventId ?? result.outcome}`,
       role: 'assistant',
@@ -748,6 +785,7 @@ export class TaskKeeper {
         sessionId,
         taskResult: true,
         taskOutcome: result.outcome,
+        ...(resultCard === undefined ? {} : { resultCard }),
         ...(pendingEffect ? { taskPendingEffect: true } : {}),
         ...(sessionEventId === undefined ? {} : { sessionEventId }),
         ...(routerRequestId === undefined ? {} : { routerRequestId }),
@@ -850,9 +888,23 @@ export class TaskKeeper {
   }
 }
 
-function taskArtifacts(task: Task | undefined): string[] {
-  if (task?.workingDirectory === undefined) return []
-  return [`workspace:${task.workingDirectory}`]
+function taskArtifacts(task: Task | undefined, fileArtifacts: readonly FileArtifact[] = []): string[] {
+  const artifacts = fileArtifacts.map((artifact) => `file:${artifact.path}`)
+  if (task?.workingDirectory === undefined) return artifacts
+  return [`workspace:${task.workingDirectory}`, ...artifacts]
+}
+
+export function fileArtifactsForSession(
+  sessions: Pick<SessionStore, 'read'>,
+  sessionId: string,
+): FileArtifact[] {
+  const byPath = new Map<string, FileArtifact>()
+  for (const event of sessions.read(sessionId)) {
+    if (event.type !== 'tool.artifact') continue
+    const artifact = parseFileArtifact(event.data)
+    if (artifact !== undefined) byPath.set(artifact.path, artifact)
+  }
+  return [...byPath.values()]
 }
 
 function progressPhaseForStatus(task: Task): TaskProgressPhase {
