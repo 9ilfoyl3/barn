@@ -1,8 +1,9 @@
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { assessTaskIntentCompletion, normalizeTaskContractForIntent } from '../../src/main/intent/intent-contract'
 import type { FileArtifact } from '../../src/main/artifacts/file-artifacts'
 
-const attachment = '/Users/bobby/Desktop/wordExample.docx'
+const attachment = resolve('/Users/bobby/Desktop/wordExample.docx')
 
 function contract(overrides: Record<string, unknown> = {}) {
   return {
