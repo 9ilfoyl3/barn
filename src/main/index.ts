@@ -65,6 +65,12 @@ import { ElectronSecretCodec } from './models/electron-secret-codec'
 import { registerTerminalIpc } from './terminal/terminal-ipc'
 import { SkillService } from './skills/skill-service'
 import { registerSkillIpc } from './skills/skill-ipc'
+import { createOfficeCliExecutor } from './office/officecli-executor'
+import { resolveOfficeCliBinary } from './office/officecli-path'
+import { OfficeFileService } from './office/office-file-service'
+import { OfficeCliService } from './office/officecli-service'
+import { OfficeRenderer } from './office/office-renderer'
+import { registerArtifactIpc } from './artifacts/artifact-ipc'
 import { LocalSkillScanner, parseSkillRootList } from './skills/local-skill-scanner'
 
 if (process.env.BARN_USER_DATA_DIR !== undefined) {
@@ -292,6 +298,17 @@ void app.whenReady().then(async () => {
   const threadService = new ThreadService(sessionStore.threads)
   terminalService = new TerminalService(outputRoot, privateTempRoot)
   const accessRoots = resolveUserFileRoots()
+  const officeFileService = new OfficeFileService()
+  const officeCliService = new OfficeCliService(
+    createOfficeCliExecutor({
+      binaryPath: resolveOfficeCliBinary(),
+      privateTempRoot,
+      environment: scrubbedShellEnvironment(process.env, privateTempRoot),
+    }),
+    officeFileService,
+    privateTempRoot,
+  )
+  const officeRenderer = new OfficeRenderer(officeCliService, privateTempRoot)
   const searchBackend = new RipgrepSearch({
     privateTempRoot,
     workspaceRoot,
@@ -317,6 +334,7 @@ void app.whenReady().then(async () => {
     getPermissions: () => permissionService,
     search: searchBackend,
     shell: shellService,
+    office: { cli: officeCliService, renderer: officeRenderer },
     memory: memoryService,
     browser: browserTools,
     connectors: connectorService,
@@ -326,6 +344,7 @@ void app.whenReady().then(async () => {
   })
   const toolCoordinator = new ToolCoordinator([
     toolServiceBackend('browser', (name) => name.startsWith('browser_'), tools),
+    toolServiceBackend('office', (name) => name.startsWith('office_'), tools),
     toolServiceBackend('shell', (name) => name === 'shell', tools),
     toolServiceBackend('connector', (name) => name.startsWith('connector_') || name.startsWith('watch_'), tools),
     toolServiceBackend('workspace', () => true, tools),
@@ -443,6 +462,7 @@ void app.whenReady().then(async () => {
   registerDingTalkIpc(dingTalkRuntime, trustedSender)
   registerSkillIpc(skillService, trustedSender)
   registerSessionIpc(sessionStore, agentService, join(workspaceRoot, 'attachments'), trustedSender, () => nativeLocale())
+  registerArtifactIpc(trustedSender, [workspaceRoot, outputRoot, privateTempRoot, ...accessRoots])
   registerThreadIpc(threadService, trustedSender)
   registerDelegationIpc(trustedSender)
   registerTaskIpc(taskService, taskConversationService, trustedSender)
