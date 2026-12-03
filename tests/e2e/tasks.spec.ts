@@ -333,8 +333,10 @@ test('opens a task agent conversation with properties and accepts a follow-up me
     await expect(detail).toContainText('Summarize the latest project notes in one paragraph.')
     await expect(detail).toContainText('Task detail agent reply.')
     await expect(detail.locator('[data-actor-role="router"]')).toContainText('Router')
+    await expect(detail.locator('[data-actor-role="router"] .task-detail-actor-avatar [data-barn-mark]')).toBeVisible()
     await expect(detail.locator('[data-actor-role="router"]')).toContainText('Summarize the latest project notes in one paragraph.')
     await expect(detail.locator('[data-actor-role="worker"]')).toContainText('Worker')
+    await expect(detail.locator('[data-actor-role="worker"] .task-detail-actor-avatar [data-barn-mark]')).toBeVisible()
     await expect(detail.locator('.assistant-reply-run[data-guide="straight"]')).toHaveCount(1)
     await expect(detail.getByRole('complementary', { name: 'Properties' })).toContainText('Completed')
     await expect(detail.getByRole('complementary', { name: 'Properties' })).toContainText('Created from')
@@ -419,16 +421,21 @@ test('opens a task agent conversation with properties and accepts a follow-up me
         thread: rect('.task-detail-thread'),
         list: rect('.task-detail-message-list'),
         assistant: rect('[data-actor-role="router"]'),
+        actorName: rect('.task-detail-actor-name'),
+        actorContent: rect('.task-detail-actor-copy .message-copy'),
         composerDock: rect('.task-detail-composer-dock'),
         composer: rect('.task-detail-prompt-input'),
         user: rect('.chat-message.user'),
       }
     })
     expect(geometry.assistant).toBeDefined()
+    expect(geometry.actorName).toBeDefined()
+    expect(geometry.actorContent).toBeDefined()
     expect(geometry.composer).toBeDefined()
     expect(geometry.user).toBeDefined()
     expect(Math.abs(geometry.assistant!.left - geometry.composer!.left)).toBeLessThanOrEqual(1)
     expect(Math.abs(geometry.composer!.right - geometry.user!.right)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geometry.actorName!.left - geometry.actorContent!.left)).toBeLessThanOrEqual(1)
     await expect(detail.locator('.assistant-reply-run[data-guide="anchored"]')).toHaveCount(1)
     await expect.poll(async () => page.evaluate(() => {
       const state = window as unknown as { barnTaskProgress?: string[] }
@@ -480,6 +487,18 @@ test('opens a task agent conversation with properties and accepts a follow-up me
     await expect(page.locator('.task-result-notice')).toHaveCount(2)
     await expect(page.locator('.assistant-reply-run .task-result-message')).toHaveCount(0)
     await expect(page.locator('.chat-message.user', { hasText: 'Please continue with a short follow-up.' })).toHaveCount(0)
+    const taskResultLayout = await page.evaluate(() => {
+      const results = [...document.querySelectorAll<HTMLElement>('.task-result-notice')]
+      return {
+        result: results.at(-1)?.getBoundingClientRect().width ?? 0,
+        messageList: document.querySelector<HTMLElement>('.message-list')?.getBoundingClientRect().width ?? 0,
+        composer: document.querySelector<HTMLElement>('.composer-dock')?.getBoundingClientRect().width ?? 0,
+        promptBar: document.querySelector<HTMLElement>('.barn-prompt-bar')?.getBoundingClientRect().width ?? 0,
+      }
+    })
+    expect(Math.abs(taskResultLayout.result - taskResultLayout.messageList)).toBeLessThanOrEqual(8)
+    expect(Math.abs(taskResultLayout.result - taskResultLayout.composer)).toBeLessThanOrEqual(8)
+    expect(Math.abs(taskResultLayout.result - taskResultLayout.promptBar)).toBeLessThanOrEqual(8)
     await page.screenshot({ path: 'test-results/barn-task-result-notice.png', fullPage: true })
   } finally {
     await app.close()

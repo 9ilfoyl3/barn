@@ -26,6 +26,7 @@ import {
   type ReasoningEffort,
 } from '../shared/models'
 import { Button } from './components/Button'
+import { ProviderIcon } from './icons/ProviderIcon'
 
 interface ModelSettingsProps {
   snapshot: ModelConfigSnapshot | undefined
@@ -248,14 +249,14 @@ export function ModelSettings({ snapshot, onSnapshot }: ModelSettingsProps) {
               <div className="provider-choice-grid">
                 {group.providers.map((provider) => (
                   <Button type="button" key={provider.id} aria-label={provider.name} onClick={() => openProvider(provider)}>
-                    <span className="provider-choice-mark">{providerInitial(provider.name)}</span>
+                    <ProviderIcon providerId={provider.id} name={provider.name} size={30} />
                     <span>{provider.name}</span>
                     {provider.configured && <Check size={14} aria-label={t('settings.configured')} />}
                   </Button>
                 ))}
                 {group.id === 'local' && (
                   <Button type="button" onClick={() => setStep('custom')}>
-                    <span className="provider-choice-mark"><Plus size={14} aria-hidden="true" /></span>
+                    <span className="provider-choice-mark"><Plus size={18} aria-hidden="true" /></span>
                     <span>{t('settings.customProvider')}</span>
                   </Button>
                 )}
@@ -364,7 +365,7 @@ export function ModelSettings({ snapshot, onSnapshot }: ModelSettingsProps) {
               const active = model.providerId === snapshot?.defaultModel?.providerId && model.id === snapshot?.defaultModel?.modelId
               return (
                 <div className="model-library-row" key={`${model.providerId}:${model.id}`}>
-                  <span className="provider-choice-mark">{providerInitial(providers.find((provider) => provider.id === model.providerId)?.name ?? model.providerId)}</span>
+                  <ProviderIcon providerId={model.providerId} name={providers.find((provider) => provider.id === model.providerId)?.name ?? model.providerId} size={30} />
                   <div>
                     <strong>{model.name}</strong>
                     <p>{providers.find((provider) => provider.id === model.providerId)?.name ?? model.providerId}</p>
@@ -435,10 +436,6 @@ function groupProviders(providers: ModelProviderSummary[]): ProviderGroup[] {
     byId.get(group)?.providers.push(provider)
   }
   return groups.filter((group) => group.providers.length > 0 || group.id === 'local')
-}
-
-function providerInitial(name: string): string {
-  return name.trim().slice(0, 1).toLocaleUpperCase()
 }
 
 interface CustomProviderFormProps {

@@ -79,9 +79,9 @@
    inherit a user-anchored guide line. */
 .task-result-notice {
   display: flex;
-  width: fit-content;
-  max-width: min(84%, 700px);
-  align-self: flex-start;
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
   flex-direction: column;
   gap: 5px;
   margin-top: 4px;
@@ -95,11 +95,11 @@
 }
 
 .task-result-message {
-  width: fit-content;
-  max-width: 100%;
-  border-radius: var(--assistant-bubble-radius);
-  background: var(--assistant-bubble-bg);
-  padding: 10px 13px;
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  background: var(--panel);
+  padding: 0;
 }
 
 .task-approval-card {

@@ -7,6 +7,7 @@ import GradientText from './components/GradientText'
 import { Button } from './components/Button'
 import { Input } from './components/Input'
 import { initializeAppLanguage } from './i18n'
+import { BarnMark } from './icons/BarnMark'
 import { MAX_USER_NAME_LENGTH, normalizeUserName } from './user-profile'
 import './onboarding.css'
 
@@ -20,18 +21,6 @@ const LOG_IN_ANIMATION = logIn.animationData as { fr: number; ip: number; op: nu
 const LOG_IN_DURATION_MS = Math.ceil(
   ((LOG_IN_ANIMATION.op - LOG_IN_ANIMATION.ip) / LOG_IN_ANIMATION.fr) * 1000 / LOG_IN_SPEED,
 )
-
-function BarnMark() {
-  return (
-    <svg className="onboarding__mark" viewBox="0 0 160 160" fill="none" aria-hidden="true">
-      <path
-        transform="translate(0 6)"
-        fill="currentColor"
-        d="M18 119 33 105 80 29l47 76 15 14h-30L80 66l-32 53H18Z"
-      />
-    </svg>
-  )
-}
 
 export function Onboarding({ onComplete }: OnboardingProps) {
   const { t } = useTranslation()
@@ -90,7 +79,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
 
       <div className="onboarding__content">
         <div className="onboarding__logo" aria-hidden="true">
-          <BarnMark />
+          <BarnMark className="onboarding__mark" viewBox="0 0 160 160" />
         </div>
 
         <h1 className="onboarding__title">

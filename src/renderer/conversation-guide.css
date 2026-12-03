@@ -63,7 +63,7 @@
 
 .secretary-shell .chat-message.assistant {
   border: 0;
-  background: color-mix(in srgb, var(--panel-raised) 42%, var(--panel));
+  background: var(--panel);
 }
 
 .secretary-shell .chat-message .conversation-parts {

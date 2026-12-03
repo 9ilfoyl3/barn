@@ -9,7 +9,7 @@
   grid-column: 2;
   grid-row: 1;
   overflow: hidden;
-  border-left: 1px solid var(--line);
+  border-left: 0;
   background: var(--canvas);
 }
 

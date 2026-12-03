@@ -240,14 +240,15 @@ export function SkillsPanel({ query, onTrySkill }: { query: string; onTrySkill?:
         </div>
         <div className="skills-toolbar-actions">
           <Button
-            className="skills-outline-button"
+            size="sm"
             type="button"
+            variant="outline"
             disabled={refreshing}
-            state={refreshing ? 'loading' : 'idle'}
-            loadingText={t('plugins.skillUi.rescan')}
             onClick={() => void refreshSkills()}
           >
-            <RefreshCw size={14} aria-hidden="true" />
+            {refreshing
+              ? <AnimatedStatusIcon name="loading" size={14} />
+              : <RefreshCw size={14} aria-hidden="true" />}
             {t('plugins.skillUi.rescan')}
           </Button>
           <input
@@ -263,17 +264,16 @@ export function SkillsPanel({ query, onTrySkill }: { query: string; onTrySkill?:
             type="file"
           />
           <Button
-            className="skills-outline-button"
+            size="sm"
             type="button"
+            variant="outline"
             disabled={saving}
-            state={saving ? 'loading' : 'idle'}
-            loadingText={t('plugins.skillUi.importMarkdown')}
             onClick={() => importRef.current?.click()}
           >
             <Upload size={14} aria-hidden="true" />
             {t('plugins.skillUi.importMarkdown')}
           </Button>
-          <Button className="skills-primary-button" type="button" onClick={() => setEditor({ mode: 'create' })}>
+          <Button size="sm" type="button" variant="primary" onClick={() => setEditor({ mode: 'create' })}>
             <Plus size={14} aria-hidden="true" />
             {t('plugins.skillUi.newSkill')}
           </Button>

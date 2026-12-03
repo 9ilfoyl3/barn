@@ -7,6 +7,7 @@ import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
 import { PopList, PopListItem } from './components/PopList'
 import { taskProgressLabel } from './task-progress'
+import { BarnMark } from './icons/BarnMark'
 
 export type TaskRailFilter = 'active' | 'review' | 'completed' | 'cancelled'
 
@@ -139,7 +140,7 @@ export function TaskRail({ tasks, progressByTask, onOpenTask, onOpenTasks }: Tas
                             </span>
                             <span className={`task-rail-tag task-rail-tag-app task-rail-tag-app-${task.origin}`}>
                               <b className="task-rail-app-mark" aria-hidden="true">
-                                {task.origin === 'automation' ? 'B' : 'Y'}
+                                {task.origin === 'automation' ? <BarnMark size={11} /> : 'Y'}
                               </b>
                               {task.origin === 'automation' ? t('secretary.automation') : t('secretary.you')}
                             </span>

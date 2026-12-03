@@ -1,5 +1,5 @@
 /* Hallmark · dismissed F4 · the refresh control is a utility action, not a competing primary action */
-import { Blocks, CalendarDays, Cloud, Mail, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RoutineRecurrence } from '../shared/models'
@@ -7,6 +7,7 @@ import { AnimatedStatusIcon, animatedStatusIconDurationMs } from './components/A
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
 import { PopList, PopListItem } from './components/PopList'
+import { AppBrandIcon, brandKeyFor, type AppBrandKey } from './icons/BrandIcon'
 
 export interface RoutineFeedItem {
   id: string
@@ -14,6 +15,7 @@ export interface RoutineFeedItem {
   quote?: string
   recurrence?: RoutineRecurrence
   sourceLabel?: string
+  provider?: string
   deliveredAt?: string
 }
 
@@ -26,12 +28,7 @@ export interface TodayPanelProps {
   onRefresh: () => void
 }
 
-const routineApps = [
-  { icon: Blocks, tone: 'accent' },
-  { icon: Mail, tone: 'warning' },
-  { icon: CalendarDays, tone: 'green' },
-  { icon: Cloud, tone: 'link' },
-] as const
+const routineApps: readonly AppBrandKey[] = ['email', 'github', 'dingtalk', 'calendar']
 
 const routineCardTones = ['accent', 'warning', 'green', 'link'] as const
 const ROUTINE_ACKNOWLEDGE_DELAY_MS = animatedStatusIconDurationMs('checkCircle') + 120
@@ -122,9 +119,9 @@ export function TodayPanel({
         {orderedRoutines.length === 0 ? (
           <div className="routine-empty-state routine-home-empty">
             <div className="routine-app-stack" aria-hidden="true">
-              {routineApps.map(({ icon: Icon, tone }) => (
-                <span className={`routine-app-token routine-app-token-${tone}`} key={tone}>
-                  <Icon size={14} />
+              {routineApps.map((brand) => (
+                <span className="routine-app-token" data-brand={brand} key={brand}>
+                  <AppBrandIcon brand={brand} size={16} />
                 </span>
               ))}
             </div>
@@ -137,6 +134,7 @@ export function TodayPanel({
             <PopList scrollRoot={routineListRef}>
               {orderedRoutines.map((routine, index) => {
                 const tone = routineCardTones[index % routineCardTones.length]
+                const brand = routineBrand(routine)
                 const confirming = confirmingRoutineIds.has(routine.id)
                 return (
                   <PopListItem
@@ -159,12 +157,16 @@ export function TodayPanel({
                         <span className="routine-card-quote">{routine.quote}</span>
                       )}
                       <span className="routine-card-tags">
-                        <span className={`routine-card-tag routine-card-tag-${tone}`}>
-                          <i aria-hidden="true" />
-                          {routineRecurrenceLabel(routine, t)}
-                        </span>
-                        <span className="routine-card-tag routine-card-tag-app">
-                          <b className="routine-card-app-mark" aria-hidden="true">B</b>
+                        {routine.recurrence !== undefined && routine.recurrence !== 'none' && (
+                          <span className={`routine-card-tag routine-card-tag-${tone}`}>
+                            <i aria-hidden="true" />
+                            {routineRecurrenceLabel(routine, t)}
+                          </span>
+                        )}
+                        <span className="routine-card-source">
+                          <span className="routine-card-app-mark" data-brand={brand}>
+                            <AppBrandIcon brand={brand} size={17} />
+                          </span>
                           {routine.sourceLabel ?? t('secretary.routineProvider')}
                         </span>
                       </span>
@@ -195,6 +197,11 @@ export function TodayPanel({
       </div>
     </section>
   )
+}
+
+function routineBrand(routine: RoutineFeedItem): AppBrandKey {
+  const brand = brandKeyFor(routine.provider ?? routine.sourceLabel)
+  return brand === 'unknown' ? 'barn' : brand
 }
 
 function routineRecurrenceLabel(

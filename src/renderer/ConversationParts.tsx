@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { Children, isValidElement, useEffect, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Streamdown, type Components } from 'streamdown'
+import { Streamdown, type Components, type ExtraProps } from 'streamdown'
+import CodeBlock from '@/components/beautiful-ui/original/primitives/CodeBlock'
 import ToolChips, { type ToolStep } from '@/components/beautiful-ui/original/primitives/ToolChips'
 import { ThinkingIndicator, type ThinkingState } from '@/components/agents-ui/agent-thinking-indicator'
 import {
@@ -11,12 +12,91 @@ import {
 } from './conversation'
 
 const STREAMDOWN_COMPONENTS: Components = {
-  pre: ({ children }) => <pre>{children}</pre>,
+  pre: MarkdownCodeBlock,
   table: ({ children }) => (
     <div className="markdown-table-wrap">
       <table>{children}</table>
     </div>
   ),
+}
+
+function MarkdownCodeBlock({ children }: ComponentProps<'pre'> & ExtraProps) {
+  const { t } = useTranslation()
+  const codeElement = Children.toArray(children).find(isValidElement) as
+    | ReactElement<{ className?: string; children?: ReactNode }>
+    | undefined
+  const className = codeElement?.props.className ?? ''
+  const language = /(?:^|\s)language-([\w+-]+)/.exec(className)?.[1]
+  const code = reactNodeText(children).replace(/\n$/u, '')
+  const lines = code.split('\n')
+
+  return (
+    <CodeBlock
+      className="assistant-markdown-code-block"
+      code={code}
+      filename={codeLanguageLabel(language, t('conversation.plainText'))}
+      labels={{
+        copy: t('conversation.copyCode'),
+        copied: t('conversation.copiedCode'),
+      }}
+      lines={lines}
+    />
+  )
+}
+
+function reactNodeText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(reactNodeText).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return reactNodeText(node.props.children)
+  return ''
+}
+
+function codeLanguageLabel(language: string | undefined, plainText: string): string {
+  if (language === undefined || ['text', 'txt', 'plain', 'plaintext'].includes(language.toLowerCase())) {
+    return plainText
+  }
+  const labels: Record<string, string> = {
+    bash: 'Bash',
+    sh: 'Shell',
+    shell: 'Shell',
+    zsh: 'Zsh',
+    js: 'JavaScript',
+    javascript: 'JavaScript',
+    jsx: 'JSX',
+    ts: 'TypeScript',
+    typescript: 'TypeScript',
+    tsx: 'TSX',
+    py: 'Python',
+    python: 'Python',
+    json: 'JSON',
+    yaml: 'YAML',
+    yml: 'YAML',
+    toml: 'TOML',
+    md: 'Markdown',
+    markdown: 'Markdown',
+    html: 'HTML',
+    css: 'CSS',
+    scss: 'SCSS',
+    sql: 'SQL',
+    diff: 'Diff',
+    rs: 'Rust',
+    rust: 'Rust',
+    go: 'Go',
+    java: 'Java',
+    cs: 'C#',
+    csharp: 'C#',
+    cpp: 'C++',
+    c: 'C',
+    rb: 'Ruby',
+    ruby: 'Ruby',
+    php: 'PHP',
+    swift: 'Swift',
+    kt: 'Kotlin',
+    kotlin: 'Kotlin',
+    ps1: 'PowerShell',
+    powershell: 'PowerShell',
+  }
+  return labels[language.toLowerCase()] ?? language.toUpperCase()
 }
 
 function ToolGroup({ tools }: { tools: ToolCallView[] }) {

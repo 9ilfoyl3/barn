@@ -63,6 +63,15 @@ test('routes a high-confidence side-effect request through the durable Task path
     await expect(page.locator('.conversation-task-card [data-useanimations]')).toBeVisible()
     await expect(page.locator('.conversation-task-dock')).toContainText(request)
     await page.screenshot({ path: 'test-results/barn-conversation-task-dock.png', fullPage: true })
+    const dockGap = await page.evaluate(() => {
+      const activity = document.querySelector('.assistant-live-turn')
+      const taskDock = document.querySelector('.conversation-task-dock')
+      if (!(activity instanceof HTMLElement) || !(taskDock instanceof HTMLElement)) return null
+      return Math.round(taskDock.getBoundingClientRect().top - activity.getBoundingClientRect().bottom)
+    })
+    expect(dockGap).not.toBeNull()
+    expect(dockGap!).toBeGreaterThanOrEqual(8)
+    expect(dockGap!).toBeLessThanOrEqual(64)
     await expect(page.locator('.task-rail-card', { hasText: request })).toBeVisible()
 
     await expect.poll(async () => page.evaluate(async (taskId) => (await window.barn.tasks.get(taskId)).status, task!.id), { timeout: 15_000 }).toBe('completed')

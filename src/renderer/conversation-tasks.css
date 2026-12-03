@@ -6,6 +6,10 @@
   gap: 6px;
 }
 
+.conversation-task-tilt {
+  width: min(100%, 620px);
+}
+
 .conversation-task-card {
   display: grid;
   width: min(100%, 620px);
@@ -25,8 +29,7 @@
   box-shadow: var(--card-shadow);
   transition:
     border-color 160ms ease,
-    background 160ms ease,
-    transform 160ms ease;
+    background 160ms ease;
 }
 
 .conversation-task-cards .conversation-task-card {
@@ -38,12 +41,11 @@
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 54%, transparent), transparent 62%),
     var(--panel);
-  transform: translateY(-1px);
 }
 
 .conversation-task-card:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .conversation-task-card:disabled {
@@ -135,15 +137,9 @@
   margin-bottom: 7px;
 }
 
-.conversation-view:has(.conversation-task-dock) .chat-surface .message-list {
-  padding-bottom: 280px;
-  scroll-padding-bottom: 280px;
-}
-
-.conversation-view:has(.conversation-task-dock[data-collapsed="true"]) .chat-surface .message-list {
-  padding-bottom: 210px;
-  scroll-padding-bottom: 210px;
-}
+/* The composer publishes its measured height through --composer-safe-bottom.
+   Reserving another fixed task-dock height here double-counts the overlay and
+   leaves a large empty tail under short conversations. */
 
 .beui-task-todo-heading {
   display: flex;

@@ -5,7 +5,7 @@ import checkCircle from 'react-useanimations/lib/checkCircle'
 import clock from 'react-useanimations/lib/clock'
 import alertCircle from 'react-useanimations/lib/alertCircle'
 import activity from 'react-useanimations/lib/activity'
-import loading from 'react-useanimations/lib/loading'
+import loading4 from 'react-useanimations/lib/loading4'
 
 export type AnimatedStatusIconName = 'check' | 'checkCircle' | 'loading' | 'clock' | 'alertCircle' | 'activity'
 
@@ -19,7 +19,7 @@ export interface AnimatedStatusIconProps {
   speed?: number
 }
 
-const ANIMATIONS = { check, checkCircle, loading, clock, alertCircle, activity } as const
+const ANIMATIONS = { check, checkCircle, loading: loading4, clock, alertCircle, activity } as const
 const LOOPING_ICONS = new Set<AnimatedStatusIconName>(['loading', 'activity'])
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
