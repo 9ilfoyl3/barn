@@ -8,9 +8,12 @@ files:
   - resources/**/*
   - package.json
   - "!resources/rg/**"
+  - "!resources/officecli/**"
 extraResources:
   - from: resources/rg
     to: rg
+  - from: resources/officecli
+    to: officecli
 mac:
   category: public.app-category.business
   icon: build/icon.png

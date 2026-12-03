@@ -13,3 +13,6 @@ apps/desktop/.electron-vite/
 apps/desktop/.vite/
 resources/rg/*/rg
 resources/rg/*/rg.exe
+
+resources/officecli/*/officecli
+resources/officecli/*/officecli.exe
