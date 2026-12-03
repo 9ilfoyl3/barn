@@ -22,7 +22,7 @@
   display: grid;
   min-width: 156px;
   max-width: 156px;
-  height: 118px;
+  height: 124px;
   flex: 0 0 156px;
   grid-template-rows: 76px 1fr;
   overflow: hidden;
@@ -151,13 +151,14 @@
   display: grid;
   min-width: 0;
   align-content: center;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: 1px;
+  padding: 7px 12px;
 }
 
 .attachment-card-copy strong,
 .attachment-card-copy small {
   overflow: hidden;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

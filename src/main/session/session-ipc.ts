@@ -6,9 +6,37 @@ import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electro
 import { z } from 'zod'
 import type { AgentService } from '../worker/agent-service'
 import { storedAttachmentFileName } from '../../shared/attachments'
+import type { AttachmentDescriptor } from '../../shared/models'
 import type { SessionStore } from './session-store'
 import { nativeCopy, nativeLocale, type NativeLocale } from '../platform/native-locale'
 import { documentPreview } from './attachment-preview'
+
+async function registerAttachmentPaths(
+  sourcePaths: readonly string[],
+  sessionId: string,
+  attachmentsRoot: string,
+): Promise<AttachmentDescriptor[]> {
+  const sessionDirectory = join(attachmentsRoot, sessionId)
+  await mkdir(sessionDirectory, { recursive: true, mode: 0o700 })
+  return Promise.all(sourcePaths.map(async (sourcePath) => {
+    const name = basename(sourcePath)
+    const destination = join(sessionDirectory, storedAttachmentFileName(randomUUID(), name))
+    const sourceInfo = await stat(sourcePath)
+    if (sourceInfo.isDirectory()) {
+      await cp(sourcePath, destination, { recursive: true, force: true, errorOnExist: false })
+      return { name, path: sourcePath, previewPath: destination, size: 0, kind: 'directory' as const }
+    }
+    await copyFile(sourcePath, destination)
+    const info = await stat(destination)
+    return {
+      name,
+      path: sourcePath,
+      previewPath: destination,
+      size: info.size,
+      kind: 'file' as const,
+    }
+  }))
+}
 
 export function registerSessionIpc(
   sessions: SessionStore,
@@ -45,7 +73,8 @@ export function registerSessionIpc(
         name: z.string().min(1).max(500),
         path: z.string().min(1).max(4_000),
         size: z.number().int().nonnegative(),
-        kind: z.enum(['file', 'directory']).optional(),
+        previewPath: z.string().trim().min(1).max(4_000).optional(),
+    kind: z.enum(['file', 'directory']).optional(),
       })).max(50).optional(),
       workingDirectory: z.string().min(1).max(4_000).optional(),
     }).parse(input)
@@ -72,21 +101,16 @@ export function registerSessionIpc(
       properties: ['openFile', 'openDirectory', 'multiSelections'],
     })
     if (result.canceled) return []
+    return registerAttachmentPaths(result.filePaths, id, attachmentsRoot)
+  })
 
-    const sessionDirectory = join(attachmentsRoot, id)
-    await mkdir(sessionDirectory, { recursive: true, mode: 0o700 })
-    return Promise.all(result.filePaths.map(async (sourcePath) => {
-      const name = basename(sourcePath)
-      const destination = join(sessionDirectory, storedAttachmentFileName(randomUUID(), name))
-      const sourceInfo = await stat(sourcePath)
-      if (sourceInfo.isDirectory()) {
-        await cp(sourcePath, destination, { recursive: true, force: true, errorOnExist: false })
-        return { name, path: destination, size: 0, kind: 'directory' as const }
-      }
-      await copyFile(sourcePath, destination)
-      const info = await stat(destination)
-      return { name, path: destination, size: info.size, kind: 'file' as const }
-    }))
+  ipcMain.handle('sessions:attach-paths', async (event, input: unknown) => {
+    requireTrusted(event, isTrustedSender)
+    const parsed = z.object({
+      sessionId: z.uuid(),
+      paths: z.array(z.string().trim().min(1).max(4_000)).min(1).max(50),
+    }).parse(input)
+    return registerAttachmentPaths(parsed.paths, parsed.sessionId, attachmentsRoot)
   })
 
   ipcMain.handle('sessions:choose-directory', async (event) => {

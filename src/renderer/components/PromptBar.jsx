@@ -7,7 +7,6 @@ import {
   ArrowDown01Icon,
   Attachment01Icon,
   Calendar03Icon,
-  Cancel01Icon,
   ChartLineData01Icon,
   File02Icon,
   Globe02Icon,
@@ -21,6 +20,7 @@ import {
   Tick02Icon
 } from '@hugeicons/core-free-icons';
 import { promptTextSegments } from '../composer-links';
+import { AttachmentStrip } from '../AttachmentStrip';
 import './PromptBar.css';
 
 const ARROW_UP = [12, 4.5, 18.5, 11, 14.25, 11, 14.25, 19.5, 9.75, 19.5, 9.75, 11, 5.5, 11];
@@ -277,8 +277,6 @@ export default function PromptBar({
   attachments: controlledAttachments,
   defaultAttachments = [],
   onAttachmentsChange,
-  getAttachmentLabel = attachment => typeof attachment === 'string' ? attachment : attachment?.name ?? 'Attachment',
-  getAttachmentKey = (attachment, index) => typeof attachment === 'string' ? attachment : attachment?.path ?? attachment?.name ?? index,
   onModelChange,
   onEffortChange,
   onAccessModeChange,
@@ -287,6 +285,7 @@ export default function PromptBar({
   onSend,
   onStop,
   onAttach,
+  onDropFiles,
   onDictate,
   ariaLabel = 'Prompt',
   sendLabel = 'Send',
@@ -335,6 +334,7 @@ export default function PromptBar({
     onSend,
     onStop,
     onAttach,
+    onDropFiles,
     onDictate,
     onValueChange,
     onAttachmentsChange,
@@ -359,6 +359,7 @@ export default function PromptBar({
   const [active, setActive] = useState(0);
   const [listening, setListening] = useState(false);
   const [pressed, setPressed] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
 
   const draft = value ?? internalDraft;
   const attachments = controlledAttachments ?? internalAttachments;
@@ -815,11 +816,28 @@ export default function PromptBar({
     setPressed(true);
   };
   const up = () => setPressed(false);
+  const onDragOver = event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    setDragActive(true);
+  };
+  const onDragLeave = event => {
+    if (!rootRef.current?.contains(event.relatedTarget)) setDragActive(false);
+  };
+  const onDrop = event => {
+    event.preventDefault();
+    setDragActive(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) latest.current.onDropFiles?.(files);
+  };
 
   return (
     <div
       ref={rootRef}
-      className={`prompt-bar${className ? ` ${className}` : ''}`}
+      className={`prompt-bar${className ? ` ${className}` : ''}${dragActive ? ' prompt-bar--dragging' : ''}`}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
       data-busy={busy ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
       data-max={maxed ? '' : undefined}
@@ -979,28 +997,13 @@ export default function PromptBar({
       >
         <canvas ref={sparkRef} className="prompt-bar__sparks" aria-hidden="true" />
         {attachments.length > 0 ? (
-          <div className="prompt-bar__chips">
-            {attachments.map((file, i) => {
-              const label = getAttachmentLabel(file, i);
-              return (
-                <span key={`${getAttachmentKey(file, i)}:${i}`} className="prompt-bar__chip">
-                  <HugeiconsIcon icon={File02Icon} size={12} strokeWidth={2} />
-                  <span className="prompt-bar__chip-name">{label}</span>
-                  <button
-                    type="button"
-                    className="prompt-bar__chip-x"
-                    aria-label={`Remove ${label}`}
-                    onClick={() => {
-                      setAttachments(current => current.filter((_, j) => j !== i));
-                      focusInput();
-                    }}
-                  >
-                    <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2.5} />
-                  </button>
-                </span>
-              );
-            })}
-          </div>
+          <AttachmentStrip
+            files={attachments}
+            onRemove={path => {
+              setAttachments(current => current.filter(file => file.path !== path));
+              focusInput();
+            }}
+          />
         ) : null}
 
         <div

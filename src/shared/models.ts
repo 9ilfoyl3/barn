@@ -1226,7 +1226,10 @@ export interface SessionPromptInput {
 
 export interface AttachmentDescriptor {
   name: string
+  /** The real user path. Agent tools must use this path. */
   path: string
+  /** Optional managed copy used only for thumbnails and previews. */
+  previewPath?: string | undefined
   size: number
   kind?: 'file' | 'directory' | undefined
 }
@@ -1309,6 +1312,8 @@ export interface SessionBridge {
   prompt(input: SessionPromptInput): Promise<SessionSummary>
   cancel(sessionId: string): Promise<void>
   attach(sessionId: string): Promise<AttachmentDescriptor[]>
+  attachPaths(sessionId: string, paths: string[]): Promise<AttachmentDescriptor[]>
+  pathForFile(file: File): string
   chooseDirectory(): Promise<string | undefined>
   setWorkingDirectory(sessionId: string, workingDirectory: string): Promise<SessionSummary>
   clearWorkingDirectory(sessionId: string): Promise<SessionSummary>

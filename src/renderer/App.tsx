@@ -772,6 +772,18 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     }
   }
 
+  async function attachDroppedFiles(files: File[]): Promise<void> {
+    const sessionId = activeSessionId ?? draftSessionId()
+    try {
+      const paths = files.map((file) => window.barn.sessions.pathForFile(file)).filter((path) => path.length > 0)
+      if (paths.length === 0) return
+      const selected = await window.barn.sessions.attachPaths(sessionId, paths)
+      setAttachments((current) => [...current, ...selected])
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    }
+  }
+
   async function clearWorkingDirectory(): Promise<void> {
     if (workingDirectory === undefined) return
     try {
@@ -1735,6 +1747,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                   models={composerModelOptions}
                   modelsLabel={t('modelPicker.chooseModel')}
                   onAttach={() => attachFiles()}
+                  onDropFiles={(files) => void attachDroppedFiles(files)}
                   onAttachmentsChange={setAttachments}
                   onAccessModeChange={(mode) => void selectComposerAccessMode(mode)}
                   onEffortChange={(label) => void selectComposerEffort(label)}

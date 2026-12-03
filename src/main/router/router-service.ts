@@ -610,6 +610,9 @@ function normalizeAttachments(value: AttachmentDescriptor[] | undefined): Attach
       name,
       path,
       size: attachment.size,
+      ...(typeof attachment.previewPath === 'string' && attachment.previewPath.trim().length > 0
+        ? { previewPath: attachment.previewPath.trim() }
+        : {}),
       ...(attachment.kind === 'file' || attachment.kind === 'directory' ? { kind: attachment.kind } : {}),
     }
   })
@@ -625,6 +628,7 @@ function attachmentList(value: unknown): AttachmentDescriptor[] {
       name: record.name,
       path: record.path,
       size: record.size,
+      ...(typeof record.previewPath === 'string' ? { previewPath: record.previewPath } : {}),
       ...(record.kind === 'file' || record.kind === 'directory' ? { kind: record.kind } : {}),
     }]
   })

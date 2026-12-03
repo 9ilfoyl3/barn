@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   BarnBridge,
   CustomProviderConfig,
@@ -118,6 +118,8 @@ const sessions: SessionBridge = {
   prompt: (input: SessionPromptInput) => ipcRenderer.invoke('sessions:prompt', input),
   cancel: (sessionId: string) => ipcRenderer.invoke('sessions:cancel', sessionId),
   attach: (sessionId: string) => ipcRenderer.invoke('sessions:attach', sessionId) as Promise<AttachmentDescriptor[]>,
+  attachPaths: (sessionId: string, paths: string[]) => ipcRenderer.invoke('sessions:attach-paths', { sessionId, paths }) as Promise<AttachmentDescriptor[]>,
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
   chooseDirectory: () => ipcRenderer.invoke('sessions:choose-directory') as Promise<string | undefined>,
   setWorkingDirectory: (sessionId: string, workingDirectory: string) => ipcRenderer.invoke('sessions:set-working-directory', { sessionId, workingDirectory }),
   clearWorkingDirectory: (sessionId: string) => ipcRenderer.invoke('sessions:clear-working-directory', sessionId),
