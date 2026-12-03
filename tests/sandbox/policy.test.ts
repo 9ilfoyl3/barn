@@ -68,4 +68,25 @@ describe('sandbox policy', () => {
     expect(profile).toContain(`(subpath ${JSON.stringify(workspaceRoot)})`)
     expect(profile).toContain(`(subpath ${JSON.stringify(outputRoot)})`)
   })
+
+  it.skipIf(process.platform !== 'darwin')('allows metadata traversal to authorized roots', () => {
+    const workspaceRoot = resolve('/Users/example/project')
+    const outputRoot = resolve('/Users/example/output')
+    const policy = resolveSandboxPolicy({
+      mode: 'workspace-write',
+      workspaceRoot,
+      outputRoot,
+      privateTempRoot: resolve('/Users/example/tmp'),
+    })
+    const profile = seatbeltProfile({
+      command: 'true',
+      cwd: workspaceRoot,
+      policy,
+    })
+    expect(profile).toContain('(allow file-read-metadata')
+    expect(profile).toContain('(literal "/Users")')
+    expect(profile).toContain('(literal "/Users/example")')
+    expect(profile).toContain('(deny file-read* (subpath "/Users"))')
+    expect(profile).not.toContain('(allow file-read*\n  (subpath "/Users")')
+  })
 })
