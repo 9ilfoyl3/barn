@@ -2942,6 +2942,7 @@ select:focus-visible {
 }
 
 .assistant-markdown {
+  --assistant-code-bg: color-mix(in srgb, var(--panel-raised) 76%, var(--panel));
   white-space: normal;
 }
 
@@ -2978,11 +2979,13 @@ select:focus-visible {
 }
 
 .assistant-markdown code {
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 5px;
-  background: var(--code-bg);
+  background: var(--assistant-code-bg);
   padding: 0.08em 0.32em;
   color: var(--accent-strong);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   font-family: "JetBrains Mono Variable", monospace;
   font-size: 0.86em;
 }
@@ -3000,6 +3003,26 @@ select:focus-visible {
   background: transparent;
   padding: 0;
   color: var(--code-text);
+}
+
+.assistant-markdown .assistant-code-block {
+  margin: 0.9em 0;
+  background: var(--assistant-code-bg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.assistant-markdown .assistant-code-block .beautiful-code-block-body {
+  max-height: 420px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.assistant-markdown .assistant-code-block code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
 }
 
 .assistant-markdown blockquote {

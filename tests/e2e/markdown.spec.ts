@@ -18,6 +18,8 @@ test('renders streamdown tables and code blocks without overlapping controls', a
 1. 缺负责人
 2. 缺预算确认
 
+字段 \`name / description / license / skill_dir / skill_file / category / enabled=True / metadata / instructions\` 保持不变。
+
 \`\`\`json
 {
   "project": "Atlas",
@@ -70,7 +72,9 @@ test('renders streamdown tables and code blocks without overlapping controls', a
     await expect(page.locator('.markdown-table-wrap')).toBeVisible({ timeout: 15_000 })
     const assistantMarkdown = page.locator('.assistant-markdown').last()
     await expect(assistantMarkdown.locator('h2')).toBeVisible()
-    await expect(assistantMarkdown.locator('pre')).toBeVisible()
+    const codeBlock = assistantMarkdown.locator('[data-slot="beautiful-code-block"]').first()
+    await expect(codeBlock).toBeVisible()
+    await expect(codeBlock).toContainText('"project": "Atlas"')
 
     const tableBox = await page.locator('.markdown-table-wrap').boundingBox()
     const followupBox = await page.getByText('需要您确认的问题（按影响排序）', { exact: true }).boundingBox()
@@ -78,11 +82,32 @@ test('renders streamdown tables and code blocks without overlapping controls', a
     expect(followupBox.y).toBeGreaterThanOrEqual(tableBox.y + tableBox.height - 1)
 
     const assistantBox = await assistantMarkdown.boundingBox()
-    const preBox = await assistantMarkdown.locator('pre').boundingBox()
-    if (assistantBox === null || preBox === null) throw new Error('Missing code layout boxes')
-    expect(preBox.x).toBeGreaterThanOrEqual(assistantBox.x - 1)
-    expect(preBox.x + preBox.width).toBeLessThanOrEqual(assistantBox.x + assistantBox.width + 1)
-    await expect(assistantMarkdown.locator('pre button')).toHaveCount(0)
+    const codeBox = await codeBlock.boundingBox()
+    const messageListBox = await page.locator('.message-list').boundingBox()
+    if (assistantBox === null || codeBox === null || messageListBox === null) {
+      throw new Error('Missing code layout boxes')
+    }
+    expect(assistantBox.width).toBeGreaterThanOrEqual(messageListBox.width - 8)
+    expect(codeBox.x).toBeGreaterThanOrEqual(assistantBox.x - 1)
+    expect(codeBox.x + codeBox.width).toBeLessThanOrEqual(assistantBox.x + assistantBox.width + 1)
+    expect(codeBox.width).toBeGreaterThan(assistantBox.width * 0.98)
+    await expect(codeBlock.getByRole('button', { name: 'Copy code' })).toBeVisible()
+    const inlineCode = assistantMarkdown.locator('p code').first()
+    await expect(inlineCode).toBeVisible()
+    const inlineCodeStyle = await inlineCode.evaluate((node) => {
+      const style = getComputedStyle(node)
+      return {
+        background: style.backgroundColor,
+        border: style.borderTopWidth,
+        boxDecorationBreak: style.boxDecorationBreak,
+        lineFragments: node.getClientRects().length,
+      }
+    })
+    const codeBlockBackground = await codeBlock.evaluate((node) => getComputedStyle(node).backgroundColor)
+    expect(inlineCodeStyle.background).toBe(codeBlockBackground)
+    expect(inlineCodeStyle.border).toBe('0px')
+    expect(inlineCodeStyle.boxDecorationBreak).toBe('clone')
+    expect(inlineCodeStyle.lineFragments).toBeGreaterThan(1)
     await expect(page.getByText('需要您确认的问题（按影响排序）', { exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/barn-markdown.png', fullPage: true })
   } finally {

@@ -409,6 +409,9 @@ const en = {
     modelSettings: 'Model settings',
     runFailed: 'The agent run failed',
     somethingWentWrong: 'Something went wrong',
+    plainText: 'Plain text',
+    copyCode: 'Copy code',
+    copiedCode: 'Copied',
   },
 
 
@@ -1407,6 +1410,9 @@ const zhCN: TranslationSchema = {
     modelSettings: '模型设置',
     runFailed: '智能助手运行失败',
     somethingWentWrong: '出现错误',
+    plainText: '纯文本',
+    copyCode: '复制代码',
+    copiedCode: '已复制',
   },
 
 
