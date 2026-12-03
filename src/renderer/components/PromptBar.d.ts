@@ -62,6 +62,7 @@ export interface PromptBarProps<TAttachment = unknown, TModel extends PromptBarM
   onSend?: (text: string, meta: PromptBarSendMeta<TAttachment, TModel>) => void | Promise<void>
   onStop?: () => void
   onAttach?: () => TAttachment[] | TAttachment | void | Promise<TAttachment[] | TAttachment | void>
+  onDropFiles?: (files: File[]) => void
   onDictate?: () => string | void | Promise<string | void>
   ariaLabel?: string
   sendLabel?: string

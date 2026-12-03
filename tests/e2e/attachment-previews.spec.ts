@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { enterWorkspace } from './workspace'
 
-test('shows prompt-bar chips for office document attachments', async () => {
+test('shows first-page preview cards for office document attachments', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'barn-desktop-office-preview-e2e-'))
   const files = await createOfficeFixtures(userData)
   const inheritedEnv = Object.fromEntries(
@@ -34,12 +34,26 @@ test('shows prompt-bar chips for office document attachments', async () => {
     await expect(attachMenu).toBeVisible()
     await attachMenu.getByRole('option', { name: /Files and folders/ }).click()
 
-    const chips = page.locator('.prompt-bar__chip')
-    await expect(chips).toHaveCount(4)
-    await expect(chips).toContainText(['preview.pdf', 'preview.docx', 'preview.pptx', 'preview.xlsx'])
-    await expect(chips.getByRole('button')).toHaveCount(4)
+    const cards = page.locator('.prompt-bar__field .attachment-card')
+    await expect(cards).toHaveCount(4)
+    await expect(cards).toContainText(['preview.pdf', 'preview.docx', 'preview.pptx', 'preview.xlsx'])
+    await expect(cards.locator('.attachment-preview-loading')).toHaveCount(0)
+    await expect(cards.locator('.attachment-text-preview')).toHaveCount(4)
+    await expect(page.locator('.attachment-text-preview', { hasText: 'PDF preview' })).toBeVisible()
+    await expect(page.locator('.attachment-text-preview', { hasText: 'Word preview' })).toBeVisible()
+    await expect(page.locator('.attachment-text-preview', { hasText: 'Deck preview' })).toBeVisible()
+    await expect(page.locator('.attachment-text-preview', { hasText: 'Name' })).toBeVisible()
+    await expect(cards.getByRole('button')).toHaveCount(4)
+    const clippedSubtitles = await cards.evaluateAll(nodes => nodes.filter(card => {
+      const copy = card.querySelector<HTMLElement>('.attachment-card-copy')
+      const subtitle = card.querySelector<HTMLElement>('.attachment-card-copy small')
+      if (copy === null || subtitle === null) return true
+      const cardRect = card.getBoundingClientRect()
+      return copy.scrollHeight > copy.clientHeight + 1 || subtitle.getBoundingClientRect().bottom > cardRect.bottom
+    }).length)
+    expect(clippedSubtitles).toBe(0)
     await expect(attachMenu).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/barn-office-attachment-chips.png', fullPage: true })
+    await page.screenshot({ path: 'test-results/barn-office-attachment-previews.png', fullPage: true })
   } finally {
     await app.close()
   }

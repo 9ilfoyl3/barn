@@ -9,19 +9,22 @@
   "scripts": {
     "dev": "electron-vite dev",
     "ripgrep:fetch": "tsx scripts/fetch-ripgrep.ts",
+    "officecli:fetch": "tsx scripts/fetch-officecli.ts",
+    "officecli:fetch:win": "tsx scripts/fetch-officecli.ts --platform win32 --arch x64",
     "ripgrep:fetch:win": "tsx scripts/fetch-ripgrep.ts --platform win32 --arch x64",
     "build": "electron-vite build",
-    "package:mac": "pnpm ripgrep:fetch && electron-vite build && electron-builder --mac",
-    "package:mac:dir": "pnpm ripgrep:fetch && electron-vite build && electron-builder --mac --dir",
-    "package:win": "pnpm ripgrep:fetch:win && electron-vite build && electron-builder --win",
-    "package:win:dir": "pnpm ripgrep:fetch:win && electron-vite build && electron-builder --win --dir",
+    "package:mac": "pnpm ripgrep:fetch && pnpm officecli:fetch && electron-vite build && electron-builder --mac",
+    "package:mac:dir": "pnpm ripgrep:fetch && pnpm officecli:fetch && electron-vite build && electron-builder --mac --dir",
+    "package:win": "pnpm ripgrep:fetch:win && pnpm officecli:fetch:win && electron-vite build && electron-builder --win",
+    "package:win:dir": "pnpm ripgrep:fetch:win && pnpm officecli:fetch:win && electron-vite build && electron-builder --win --dir",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "lint": "oxlint src tests scripts",
     "docs:check": "tsx scripts/verify-agent-notes.ts",
     "test:e2e": "electron-vite build && playwright test",
     "security:check": "tsx scripts/verify-ipc-security.ts",
-    "soak:real": "tsx scripts/runtime-real-soak.ts"
+    "soak:real": "tsx scripts/runtime-real-soak.ts",
+    "verify:officecli-package": "tsx scripts/verify-officecli-package.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.4.0",

@@ -1,18 +1,26 @@
-import { ExternalLink, FileText, ListChecks, MapPin } from 'lucide-react'
+import { ExternalLink, FileText, FolderOpen, ListChecks, MapPin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { VisibleResultCard } from '../shared/models'
 import { Button } from './components/Button'
+
+// TODO(design): re-enable once the file result card visual design is revised.
+const SHOW_FILE_RESULT_CARDS = false
 
 export function AssistantResult({
   card,
   onOpenLink,
   onOpenTask,
+  onOpenFile,
+  onRevealFile,
 }: {
   card: VisibleResultCard
   onOpenLink: (url: string) => void
   onOpenTask?: () => void
+  onOpenFile?: (path: string) => void
+  onRevealFile?: (path: string) => void
 }) {
   const { t } = useTranslation()
+  if (card.kind === 'file' && !SHOW_FILE_RESULT_CARDS) return null
   const Icon = resultIcon(card.kind)
   return (
     <section className={`assistant-result assistant-result-${card.kind}`} aria-label={card.title}>
@@ -46,6 +54,18 @@ export function AssistantResult({
               <Button type="button" onClick={() => onOpenLink(card.href!)}>
                 {t('secretary.openResult')}
                 <ExternalLink size={12} aria-hidden="true" />
+              </Button>
+            )}
+            {card.filePath !== undefined && onOpenFile !== undefined && (
+              <Button type="button" onClick={() => onOpenFile(card.filePath!)}>
+                {t('artifacts.open')}
+                <FileText size={12} aria-hidden="true" />
+              </Button>
+            )}
+            {card.filePath !== undefined && onRevealFile !== undefined && (
+              <Button type="button" onClick={() => onRevealFile(card.filePath!)}>
+                {t('artifacts.showInFolder')}
+                <FolderOpen size={12} aria-hidden="true" />
               </Button>
             )}
           </span>

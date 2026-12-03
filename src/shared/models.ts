@@ -389,6 +389,8 @@ export interface VisibleResultCard {
   meta?: string
   status?: string
   href?: string
+  filePath?: string
+  fileAction?: 'created' | 'updated'
   image?: VisibleResultCardImage
 }
 
@@ -522,7 +524,19 @@ export interface AgentPromptOptions {
 export type DelegationAction = 'answer' | 'clarify' | 'task'
 export type DelegationRisk = 'none' | 'local_write' | 'external_write' | 'destructive'
 
+export type FileMutationPolicy = 'read-only' | 'in-place' | 'new-file' | 'unspecified'
+
+export interface TaskIntent {
+  /** The user's original request. Derived planning cannot override this. */
+  verbatimRequest: string
+  resolvedGoal: string
+  assumptions: string[]
+  scopeMarkers: string[]
+  fileMutationPolicy: FileMutationPolicy
+}
+
 export interface TaskContract {
+  intent?: TaskIntent
   objective: string
   deliverable: string
   constraints: string[]
@@ -1226,7 +1240,10 @@ export interface SessionPromptInput {
 
 export interface AttachmentDescriptor {
   name: string
+  /** The real user path. Agent tools must use this path. */
   path: string
+  /** Optional managed copy used only for thumbnails and previews. */
+  previewPath?: string | undefined
   size: number
   kind?: 'file' | 'directory' | undefined
 }
@@ -1309,6 +1326,8 @@ export interface SessionBridge {
   prompt(input: SessionPromptInput): Promise<SessionSummary>
   cancel(sessionId: string): Promise<void>
   attach(sessionId: string): Promise<AttachmentDescriptor[]>
+  attachPaths(sessionId: string, paths: string[]): Promise<AttachmentDescriptor[]>
+  pathForFile(file: File): string
   chooseDirectory(): Promise<string | undefined>
   setWorkingDirectory(sessionId: string, workingDirectory: string): Promise<SessionSummary>
   clearWorkingDirectory(sessionId: string): Promise<SessionSummary>
@@ -1360,6 +1379,11 @@ export interface I18nBridge {
   getNativeLocale(): Promise<NativeLocale>
 }
 
+export interface ArtifactBridge {
+  open(path: string): Promise<void>
+  reveal(path: string): Promise<void>
+}
+
 export interface BarnBridge {
   platform: NodeJS.Platform
   getCapabilities(): Promise<RuntimeCapabilities>
@@ -1368,6 +1392,7 @@ export interface BarnBridge {
   models: ModelBridge
   browser: BrowserBridge
   terminal: TerminalBridge
+  artifacts: ArtifactBridge
   sessions: SessionBridge
   threads: ThreadBridge
   router: RouterBridge

@@ -66,6 +66,7 @@ describe('TaskStore', () => {
       attachments: [{
         name: 'brief.pdf',
         path: '/tmp/brief.pdf',
+        previewPath: '/tmp/barn-preview-brief.pdf',
         size: 42,
         kind: 'file',
       }],
@@ -75,7 +76,13 @@ describe('TaskStore', () => {
     const reopened = await openStore(directory, key)
     expect(reopened.tasks.get(task.id)).toMatchObject({
       workingDirectory: '/tmp/selected-project',
-      attachments: [{ name: 'brief.pdf', path: '/tmp/brief.pdf', size: 42, kind: 'file' }],
+      attachments: [{
+        name: 'brief.pdf',
+        path: '/tmp/brief.pdf',
+        previewPath: '/tmp/barn-preview-brief.pdf',
+        size: 42,
+        kind: 'file',
+      }],
     })
     reopened.close()
   })

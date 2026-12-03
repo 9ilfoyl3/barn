@@ -259,52 +259,14 @@
   pointer-events: none;
 }
 
-.prompt-bar__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.prompt-bar__field > .attachment-strip {
+  gap: 10px;
+  padding: 0 0 4px;
+  scrollbar-width: none;
 }
 
-.prompt-bar__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 4px 0 8px;
-  border-radius: 8px;
-  background: var(--pb-hover);
-  font-size: 12px;
-  animation: prompt-bar-pop 200ms var(--pb-ease-out) both;
-}
-
-.prompt-bar__chip-name {
-  max-width: 144px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.prompt-bar__chip-x {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.6;
-  cursor: pointer;
-  outline: none;
-  transition:
-    opacity 120ms ease,
-    background-color 120ms ease;
-}
-
-.prompt-bar__chip-x:hover {
-  background: color-mix(in srgb, var(--pb-ink) 10%, transparent);
-  opacity: 1;
+.prompt-bar__field > .attachment-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .prompt-bar__input {
@@ -613,8 +575,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .prompt-bar__menu,
-  .prompt-bar__chip {
+  .prompt-bar__menu {
     animation: none;
   }
 
@@ -637,6 +598,8 @@
    the app's semantic surfaces and focus treatment. */
 .barn-prompt-bar {
   --pb-w: 100%;
+  width: 100%;
+  max-width: 100%;
 }
 
 .barn-prompt-bar .prompt-bar__field {
@@ -693,4 +656,9 @@
   .prompt-bar__access {
     max-width: 120px;
   }
+}
+
+.prompt-bar--dragging {
+  outline: 2px solid color-mix(in srgb, var(--pb-spark) 70%, transparent);
+  outline-offset: 2px;
 }

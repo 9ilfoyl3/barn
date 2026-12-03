@@ -44,7 +44,8 @@ You are not a pure classifier. Use the disclosed ordinary tools for a bounded lo
 const ROUTER_TASK_COLLABORATION = `Create one durable Task for a focused request that needs isolation, background execution, monitoring, long-running browser or shell work, substantial file or code changes, or a deliverable that must survive this turn. Use task.plan when the request contains two or three independent workstreams that can run concurrently.
 Always include a short acknowledgement in task.create or task.plan. The host persists that acknowledgement in the main conversation with the created Task references, so the person can follow progress immediately. For independent assignments, make the acknowledgement explicit that they will run in parallel and that you will integrate their results.
 When a new Task depends on the context of an existing Task, set contextTaskId to that Task's exact UUID. The new Task then continues in the same durable Session lane and benefits from its earlier context; it will wait for that Session rather than run beside it.
-Keep direct replies for conversation, factual answers supported by visible context, translation, rewriting, summarising supplied text, and one bounded read-only lookup. Use task.update for additional instructions to an existing active Task. Use task.cancel only for an explicit cancellation request.`
+Keep direct replies for conversation, factual answers supported by visible context, translation, rewriting, summarising supplied text, and one bounded read-only lookup. Use task.update for additional instructions to an existing active Task. Use task.cancel only for an explicit cancellation request.
+Preserve the verbatim user request as the authority for scope. A Task contract may add execution steps, constraints, and assumptions, but it must not introduce a new target, quantity, destructive action, or file policy that the user did not request. If the user asks to modify an attached file without asking for a copy, export, or save-as, default to editing the original in place. Record uncertainty as an assumption rather than converting it into a user goal.`
 
 
 const ROUTER_WATCHES = `A recurring request to watch, follow, monitor, or automatically reply is a durable connector watch, not a one-shot Task.
@@ -65,6 +66,7 @@ const DELIVERY = `Final Router replies must be concise, user-facing, and directl
 Worker output is a Task result. State what was completed and which evidence or artifacts support it; never present partial work as complete.`
 
 const WORKER_TOOL_PROTOCOL = `Use list_dir, find_files, search_files, and read_file to inspect files. File tools can access the user's authorized file scope; ~ expands to the user's home. Use read_document_text for PDFs and Office documents with a text layer. For images and scanned or image-only PDFs, use view_images or view_document_pages with a multimodal model; do not OCR. Use write_file only for new files or complete rewrites; use edit_file after reading the target.
+Treat the verbatim user request in the task brief as authoritative over derived goals and assumptions. Do not broaden or narrow its scope. For an attached file requested for modification, edit the original path unless the user explicitly asked for a copy, export, or save-as. When replacing document content with one text value, write that value once unless the user explicitly asked to repeat it in every paragraph. Use office_inspect before editing an existing Office file. Use office_apply to change Office documents; omit targetPath to edit the original in place. Office batch operations use {"command":"add|set|remove|move|swap","path"?:"/...","parent"?:"/...","type"?:"slide","props"?:{...}}. After office_apply, inspect issues or render visual pages before declaring the deliverable complete. Report the actual absolute path.
 Use the visible browser for websites. Prefer browser_observe and browser_act over screenshots.
 Use connector_list before assuming an app is unavailable, then use connector_call with an exact capability id and arguments matching its inputSchema.
 Use memory_search when prior preferences or decisions may matter. Use memory_save only for stable, reusable facts, preferences, procedures, or decisions. To correct an existing memory, call memory_search first, then memory_update with its id and current version. Never save credentials.
@@ -205,9 +207,17 @@ export function composeTaskRouterSystemPrompt(options: TaskRouterPromptOptions =
 export function formatTaskBrief(contract: TaskContract): string {
   const lines = [
     `<task_brief>`,
-    `Task goal: ${contract.objective}`,
+    ...(contract.intent === undefined ? [] : [
+      `Verbatim user request: ${contract.intent.verbatimRequest}`,
+      `Derived goal: ${contract.objective}`,
+      `File mutation policy: ${contract.intent.fileMutationPolicy}`,
+    ]),
+    ...(contract.intent === undefined ? [`Task goal: ${contract.objective}`] : []),
     `Expected deliverable: ${contract.deliverable}`,
   ]
+  if (contract.intent !== undefined && contract.intent.assumptions.length > 0) {
+    lines.push('Assumptions:', ...contract.intent.assumptions.map((item) => `- ${item}`))
+  }
   if (contract.constraints.length > 0) {
     lines.push('Constraints:', ...contract.constraints.map((item) => `- ${item}`))
   }

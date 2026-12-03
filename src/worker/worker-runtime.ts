@@ -604,6 +604,51 @@ function createTools(
     maxChars: Type.Optional(Type.Integer({ minimum: 1, maximum: 500_000 })),
   }), executeTool))
 
+  tools.push(tool('office_inspect', 'Inspect Office File', 'Inspect a DOCX, PPTX, or XLSX file. Use before editing and after editing to check structure or issues.', Type.Object({
+    path: Type.String({ minLength: 1, maxLength: 4_000 }),
+    mode: Type.Optional(Type.Union([
+      Type.Literal('text'),
+      Type.Literal('annotated'),
+      Type.Literal('outline'),
+      Type.Literal('stats'),
+      Type.Literal('issues'),
+    ])),
+    start: Type.Optional(Type.Integer({ minimum: 1 })),
+    end: Type.Optional(Type.Integer({ minimum: 1 })),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  }), executeTool))
+  tools.push(tool('office_create', 'Create Office File', 'Create a blank DOCX, PPTX, or XLSX file, optionally from a template. Honor an explicit user path exactly; if no path is supplied, Barn chooses a visible default location.', Type.Object({
+    format: Type.Union([Type.Literal('docx'), Type.Literal('pptx'), Type.Literal('xlsx')]),
+    path: Type.Optional(Type.String({ minLength: 1, maxLength: 4_000 })),
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 180 })),
+    templatePath: Type.Optional(Type.String({ minLength: 1, maxLength: 4_000 })),
+  }), executeTool))
+  tools.push(tool('office_apply', 'Edit Office File',
+ 'Apply structured edits to an existing Office file. If targetPath is omitted, edit the input file in place. Never create a copy unless the user explicitly requested one. Example operation: {"command":"add","parent":"/","type":"slide","props":{"title":"Quarterly review"}}.', Type.Object({
+    path: Type.String({ minLength: 1, maxLength: 4_000 }),
+    targetPath: Type.Optional(Type.String({ minLength: 1, maxLength: 4_000 })),
+    operations: Type.Array(Type.Object({
+      command: Type.Union([
+        Type.Literal('add'),
+        Type.Literal('set'),
+        Type.Literal('remove'),
+        Type.Literal('move'),
+        Type.Literal('swap'),
+      ]),
+      path: Type.Optional(Type.String({ minLength: 1 })),
+      parent: Type.Optional(Type.String({ minLength: 1 })),
+      type: Type.Optional(Type.String({ minLength: 1 })),
+      props: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]))),
+      to: Type.Optional(Type.String({ minLength: 1 })),
+      from: Type.Optional(Type.String({ minLength: 1 })),
+      selector: Type.Optional(Type.String({ minLength: 1 })),
+      path2: Type.Optional(Type.String({ minLength: 1 })),
+      index: Type.Optional(Type.Integer()),
+      after: Type.Optional(Type.String({ minLength: 1 })),
+      before: Type.Optional(Type.String({ minLength: 1 })),
+    }), { minItems: 1, maxItems: 500 }),
+  }), executeTool))
+
   if (supportsImages) {
     tools.push(tool('view_image', 'View Image', 'Attach a local PNG, JPEG, WebP, or GIF image to the conversation.', Type.Object({
       path: Type.String({ minLength: 1 }),
@@ -616,6 +661,12 @@ function createTools(
       pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 12 })),
       maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
       maxDimension: Type.Optional(Type.Integer({ minimum: 256, maximum: 4_096 })),
+    }), executeTool))
+    tools.push(tool('office_render', 'Render Office Pages', 'Render selected DOCX, PPTX, or XLSX pages as images for visual verification.', Type.Object({
+      path: Type.String({ minLength: 1, maxLength: 4_000 }),
+      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 12 })),
+      maxPages: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
+      maxWidth: Type.Optional(Type.Integer({ minimum: 256, maximum: 4_096 })),
     }), executeTool))
   }
 

@@ -305,6 +305,8 @@ describe('conversation timeline', () => {
       status: 'Waiting',
       meta: 'Updated recently',
       href: 'https://example.com/plan',
+      filePath: '/Users/bobby/Documents/plan.docx',
+      fileAction: 'updated',
       image: {
         dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
         alt: 'Planning note preview',
@@ -320,6 +322,8 @@ describe('conversation timeline', () => {
       status: 'Waiting',
       meta: 'Updated recently',
       href: 'https://example.com/plan',
+      filePath: '/Users/bobby/Documents/plan.docx',
+      fileAction: 'updated',
       image: {
         dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
         alt: 'Planning note preview',
@@ -327,6 +331,8 @@ describe('conversation timeline', () => {
     })
     expect(parseVisibleResultCard({ ...card, kind: 'html' })).toBeUndefined()
     expect(parseVisibleResultCard({ ...card, title: '' })).toBeUndefined()
+    expect(parseVisibleResultCard({ ...card, filePath: 'relative/plan.docx' })).not.toHaveProperty('filePath')
+    expect(parseVisibleResultCard({ ...card, fileAction: 'deleted' })).not.toHaveProperty('fileAction')
     expect(parseVisibleResultCard({ ...card, href: 'javascript:alert(1)' })).toMatchObject({ title: card?.title })
     expect(parseVisibleResultCard({ ...card, href: 'javascript:alert(1)' })).not.toHaveProperty('href')
     expect(parseVisibleResultCard({

@@ -87,7 +87,7 @@ function AttachmentCard({ file, onRemove }: { file: AttachmentDescriptor; onRemo
     setPreview(undefined)
     setPreviewLoading(true)
     void Promise.all([
-      window.barn.sessions.getAttachmentPreview(file.path).catch(() => undefined),
+      window.barn.sessions.getAttachmentPreview(file.previewPath ?? file.path).catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 600)),
     ]).then(([value]) => {
       if (!active) return
@@ -95,7 +95,7 @@ function AttachmentCard({ file, onRemove }: { file: AttachmentDescriptor; onRemo
       setPreviewLoading(false)
     })
     return () => { active = false }
-  }, [file.path, previewMode])
+  }, [file.path, file.previewPath, previewMode])
 
   return (
     <article className={`attachment-card attachment-${kind}`} role="listitem" title={file.path}>

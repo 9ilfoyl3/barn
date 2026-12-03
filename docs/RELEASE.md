@@ -53,3 +53,23 @@ Unsigned local directory builds are allowed for verification only. Public releas
 ## Rollback
 
 Keep the previous signed installers and the database schema version. A newer database is refused by older app builds rather than being silently downgraded.
+
+
+## OfficeCLI packaging
+
+Barn bundles OfficeCLI `1.0.163` under `Contents/Resources/officecli/<platform>-<arch>/`.
+The binary is fetched with `pnpm officecli:fetch`, SHA256-verified, and excluded
+from `app.asar`.
+
+Before release:
+
+```bash
+pnpm package:mac:dir
+pnpm verify:officecli-package release/mac-arm64/Barn.app
+```
+
+The release signing identity must sign the complete app bundle, including nested
+executables under `Contents/Resources/officecli`, before notarization. The
+current locally built unsigned directory package retains OfficeCLI's upstream
+Developer ID signature but cannot be notarized until the outer Barn app is
+signed with the release identity.

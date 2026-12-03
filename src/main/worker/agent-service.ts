@@ -21,6 +21,7 @@ import type {
 import type { MemoryService } from '../memory/memory-service'
 import type { ThreadService } from '../threads/thread-service'
 import type { SkillService } from '../skills/skill-service'
+import { fileArtifactFromToolResult } from '../artifacts/file-artifacts'
 
 export class AgentService {
   private readonly brokers = new Map<string, ModelStreamBroker>()
@@ -135,7 +136,7 @@ export class AgentService {
         : `\n\nCurrent working directory:\n${workingDirectory}`
       const attachmentContext = attachments.length === 0
         ? ''
-        : `\n\nAttached files and folders:\n${attachments.map((file) => `- ${file.path}`).join('\n')}`
+        : `\n\nAttached files and folders (these are the user's original paths; when the user asks to modify an attachment, edit this path in place and do not create a copy):\n${attachments.map((file) => `- ${file.path}`).join('\n')}`
       let memoryContext = ''
       try {
         if (options.includeMemory !== false) {
@@ -347,17 +348,33 @@ export class AgentService {
         return
       case 'tool.execute': {
         const controller = new AbortController()
+        const taskId = this.promptProjections.get(sessionId)?.taskId
         this.activeTools.set(message.requestId, { sessionId, controller })
         void this.tools.execute(message.toolName, message.args, {
           workingDirectory: this.sessions.getSession(sessionId).workingDirectory,
           sessionId,
-          ...(this.promptProjections.get(sessionId)?.taskId === undefined
-            ? {}
-            : { taskId: this.promptProjections.get(sessionId)!.taskId }),
+          ...(taskId === undefined ? {} : { taskId }),
           signal: controller.signal,
         })
           .then((result) => {
-            if (!controller.signal.aborted) this.postToRuntime(sessionId, {
+            if (controller.signal.aborted) return
+            const artifact = fileArtifactFromToolResult(result)
+            if (artifact !== undefined) {
+              try {
+                this.sessions.append(sessionId, [{
+                  type: 'tool.artifact',
+                  data: {
+                    taskId: taskId ?? null,
+                    toolName: message.toolName,
+                    artifact,
+                  },
+                  actor: { kind: 'system', id: 'tool' },
+                }])
+              } catch {
+                // The tool succeeded; artifact projection should not turn it into a tool failure.
+              }
+            }
+            this.postToRuntime(sessionId, {
               type: 'request.ok',
               requestId: message.requestId,
               result,
@@ -519,7 +536,7 @@ export class AgentService {
         ? {
             ...source,
             content: typeof source.content === 'string'
-              ? `${source.content}\n\nAttached files:\n${attachments.map((file) => `- ${file.path}`).join('\n')}`
+              ? `${source.content}\n\nAttached original files (edit these paths in place when asked; do not edit preview copies):\n${attachments.map((file) => `- ${file.path}`).join('\n')}`
               : source.content,
           } as AgentMessage
         : source

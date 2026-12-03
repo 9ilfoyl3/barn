@@ -6,6 +6,7 @@ const attachmentSchema = z.object({
   name: z.string().trim().min(1).max(500),
   path: z.string().trim().min(1).max(4_000),
   size: z.number().int().nonnegative(),
+  previewPath: z.string().trim().min(1).max(4_000).optional(),
   kind: z.enum(['file', 'directory']).optional(),
 }).strict()
 

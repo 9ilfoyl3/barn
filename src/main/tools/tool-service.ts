@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import { realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { AccessMode } from '../../shared/models'
 import type { ToolExecutionResult } from '../../shared/agent-protocol'
@@ -29,6 +29,10 @@ import type { PermissionService } from '../permissions/permission-service'
 import type { SearchBackend } from '../search/ripgrep'
 import { extractDocumentText, MAX_DOCUMENT_TEXT_CHARS } from '../documents/document-text'
 import { renderPdfPages } from '../documents/document-pages'
+import { OfficeError } from '../office/office-errors'
+import { fileArtifactDetails } from '../artifacts/file-artifacts'
+import { assertOfficeFormat, type OfficeCliService, type OfficeFormat, type OfficeOperation } from '../office/officecli-service'
+import type { OfficeRenderer } from '../office/office-renderer'
 import {
   memoryForgetInput,
   memorySaveInput,
@@ -67,6 +71,49 @@ const viewDocumentPagesInput = z.object({
   maxPages: z.number().int().min(1).max(8).optional(),
   maxDimension: z.number().int().min(256).max(4_096).optional(),
 })
+
+const officeFormatSchema = z.enum(['docx', 'pptx', 'xlsx'])
+
+const officeInspectInput = z.object({
+  path: z.string().min(1).max(4_000),
+  mode: z.enum(['text', 'annotated', 'outline', 'stats', 'issues']).default('outline'),
+  start: z.number().int().positive().optional(),
+  end: z.number().int().positive().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+}).strict()
+
+const officeCreateInput = z.object({
+  format: officeFormatSchema,
+  path: z.string().min(1).max(4_000).optional(),
+  name: z.string().trim().min(1).max(180).optional(),
+  templatePath: z.string().min(1).max(4_000).optional(),
+}).strict()
+
+const officeApplyInput = z.object({
+  path: z.string().min(1).max(4_000),
+  targetPath: z.string().min(1).max(4_000).optional(),
+  operations: z.array(z.object({
+    command: z.enum(['add', 'set', 'remove', 'move', 'swap']),
+    path: z.string().min(1).optional(),
+    parent: z.string().min(1).optional(),
+    type: z.string().min(1).optional(),
+    props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+    to: z.string().min(1).optional(),
+    from: z.string().min(1).optional(),
+    selector: z.string().min(1).optional(),
+    path2: z.string().min(1).optional(),
+    index: z.number().int().optional(),
+    after: z.string().min(1).optional(),
+    before: z.string().min(1).optional(),
+  }).strict()).min(1).max(500),
+}).strict()
+
+const officeRenderInput = z.object({
+  path: z.string().min(1).max(4_000),
+  pages: z.array(z.number().int().positive()).max(12).optional(),
+  maxPages: z.number().int().min(1).max(8).optional(),
+  maxWidth: z.number().int().min(256).max(4_096).optional(),
+}).strict()
 
 const sessionHistoryInput = z.object({
   startSeq: z.number().int().positive().optional(),
@@ -121,6 +168,10 @@ const TOOL_INPUTS = {
   view_images: viewImagesInput,
   read_document_text: readDocumentTextInput,
   view_document_pages: viewDocumentPagesInput,
+  office_inspect: officeInspectInput,
+  office_create: officeCreateInput,
+  office_apply: officeApplyInput,
+  office_render: officeRenderInput,
   shell: shellInput,
   memory_search: memorySearchInput,
   memory_save: memorySaveInput,
@@ -148,6 +199,8 @@ const ROUTER_DIRECT_TOOLS = [
   'view_images',
   'read_document_text',
   'view_document_pages',
+  'office_inspect',
+  'office_render',
   'memory_search',
   'memory_save',
   'memory_update',
@@ -173,6 +226,8 @@ const ROUTER_TOOL_DESCRIPTIONS: Record<(typeof ROUTER_DIRECT_TOOLS)[number], str
   view_images: 'Attach up to six local images from the authorized file scope for multimodal inspection.',
   read_document_text: 'Extract text from a PDF, DOCX, PPTX, XLSX, or text file in the authorized file scope. Image-only PDFs return no text.',
   view_document_pages: 'Render selected PDF pages as images for a multimodal model. Use for scanned or image-only documents; this is not OCR.',
+  office_inspect: 'Inspect a DOCX, PPTX, or XLSX file using OfficeCLI. Use before editing and after editing to check structure or issues.',
+  office_render: 'Render selected DOCX, PPTX, or XLSX pages as images for multimodal visual verification.',
   memory_search: 'Search durable cross-session memory for relevant preferences, facts, decisions, or procedures.',
   memory_save: 'Save a stable reusable preference, fact, procedure, or decision. Never save credentials.',
   memory_update: 'Correct one existing memory by id and expected version. Read memory_search results first.',
@@ -196,6 +251,10 @@ export interface ToolServiceOptions {
   getPermissions?: () => Pick<PermissionService, 'request' | 'waitForDecision'> | undefined
   search?: SearchBackend
   shell: ShellService
+  office?: {
+    cli: OfficeCliService
+    renderer: OfficeRenderer
+  }
   memory?: MemoryService
   browser?: BrowserToolService
   connectors?: ConnectorService
@@ -463,6 +522,14 @@ export class ToolService {
           return await this.readDocumentText(args as z.infer<typeof readDocumentTextInput>, roots, workingRoot)
         case 'view_document_pages':
           return await this.viewDocumentPages(args as z.infer<typeof viewDocumentPagesInput>, roots, workingRoot)
+        case 'office_inspect':
+          return await this.officeInspect(args as z.infer<typeof officeInspectInput>, roots, workingRoot, context.signal)
+        case 'office_create':
+          return await this.officeCreate(args as z.infer<typeof officeCreateInput>, roots, workingRoot, context)
+        case 'office_apply':
+          return await this.officeApply(args as z.infer<typeof officeApplyInput>, roots, workingRoot, context)
+        case 'office_render':
+          return await this.officeRender(args as z.infer<typeof officeRenderInput>, roots, workingRoot, context.signal)
         case 'shell':
           return await this.runShell(args as z.infer<typeof shellInput>, workingRoot, context)
         case 'memory_search':
@@ -547,7 +614,14 @@ export class ToolService {
         ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
       }, context.signal)
     }
-    return writeWorkspaceFile(path, input.content)
+    const result = await writeWorkspaceFile(path, input.content)
+    return {
+      ...result,
+      details: {
+        ...(typeof result.details === 'object' && result.details !== null ? result.details : {}),
+        artifact: fileArtifactDetails(path, existing ? 'updated' : 'created'),
+      },
+    }
   }
 
   private async editFile(
@@ -556,7 +630,14 @@ export class ToolService {
     defaultRoot: string,
   ): Promise<ToolExecutionResult> {
     const path = await this.safeExistingPath(input.path, roots, defaultRoot)
-    return editWorkspaceFile(path, input.edits)
+    const result = await editWorkspaceFile(path, input.edits)
+    return {
+      ...result,
+      details: {
+        ...(typeof result.details === 'object' && result.details !== null ? result.details : {}),
+        artifact: fileArtifactDetails(path, 'updated'),
+      },
+    }
   }
 
   private async listDirectory(
@@ -714,6 +795,162 @@ export class ToolService {
         truncated: rendered.truncated,
       },
     }
+  }
+
+  private async officeInspect(
+    input: z.infer<typeof officeInspectInput>,
+    roots: string[],
+    defaultRoot: string,
+    signal?: AbortSignal,
+  ): Promise<ToolExecutionResult> {
+    const office = this.requireOffice()
+    const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    await this.assertOfficeFile(path)
+    const result = await office.cli.inspect(path, input.mode, {
+      ...(input.start === undefined ? {} : { start: input.start }),
+      ...(input.end === undefined ? {} : { end: input.end }),
+      ...(input.limit === undefined ? {} : { limit: input.limit }),
+    }, signal)
+    return {
+      content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+      details: { path, mode: input.mode, success: result.success },
+    }
+  }
+
+  private async officeCreate(
+    input: z.infer<typeof officeCreateInput>,
+    roots: string[],
+    defaultRoot: string,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionResult> {
+    const office = this.requireOffice()
+    const targetPath = input.path === undefined
+      ? await this.defaultOfficePath(input.format, input.name, roots, defaultRoot, context.taskId)
+      : await this.safeWritablePath(input.path, roots, defaultRoot)
+    assertOfficeFormat(targetPath)
+    const templatePath = input.templatePath === undefined
+      ? undefined
+      : await this.safeExistingPath(input.templatePath, roots, defaultRoot)
+    if (templatePath !== undefined) await this.assertOfficeFile(templatePath)
+
+    if (await pathExists(targetPath)) {
+      await this.requireRecommendedApproval({
+        kind: 'destructive',
+        title: 'Approve Office file overwrite',
+        summary: `Overwrite ${targetPath}?`,
+        details: `Barn will replace the existing file at ${targetPath}.`,
+        ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+      }, context.signal)
+    }
+
+    const result = await office.cli.create({
+      format: input.format,
+      targetPath,
+      overwrite: true,
+      ...(templatePath === undefined ? {} : { templatePath }),
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    })
+    return officeMutationResult(result)
+  }
+
+  private async officeApply(
+    input: z.infer<typeof officeApplyInput>,
+    roots: string[],
+    defaultRoot: string,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionResult> {
+    const office = this.requireOffice()
+    const sourcePath = await this.safeExistingPath(input.path, roots, defaultRoot)
+    await this.assertOfficeFile(sourcePath)
+    const targetPath = input.targetPath === undefined
+      ? sourcePath
+      : await this.safeWritablePath(input.targetPath, roots, defaultRoot)
+    assertOfficeFormat(targetPath)
+
+    if (targetPath !== sourcePath) {
+      await this.requireRecommendedApproval({
+        kind: 'external-write',
+        title: 'Approve Office output',
+        summary: `Create ${targetPath} from ${sourcePath}?`,
+        details: `Barn will write the edited Office file to ${targetPath}.`,
+        ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
+      }, context.signal)
+    }
+
+    const result = await office.cli.apply({
+      sourcePath,
+      targetPath,
+      operations: input.operations as OfficeOperation[],
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    })
+    return officeMutationResult(result)
+  }
+
+  private async officeRender(
+    input: z.infer<typeof officeRenderInput>,
+    roots: string[],
+    defaultRoot: string,
+    signal?: AbortSignal,
+  ): Promise<ToolExecutionResult> {
+    const office = this.requireOffice()
+    const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    await this.assertOfficeFile(path)
+    const rendered = await office.renderer.renderPages(path, {
+      ...(input.pages === undefined ? {} : { pages: input.pages }),
+      ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
+      ...(input.maxWidth === undefined ? {} : { maxWidth: input.maxWidth }),
+    }, signal)
+    return {
+      content: [
+        { type: 'text', text: JSON.stringify({ path, pages: rendered.pages.map((page) => page.page) }) },
+        ...rendered.pages.map((page) => ({
+          type: 'image' as const,
+          data: page.data.toString('base64'),
+          mimeType: 'image/png',
+        })),
+      ],
+      details: {
+        path,
+        pages: rendered.pages.map((page) => page.page),
+        totalPages: rendered.totalPages,
+        sizes: rendered.pages.map((page) => ({ width: page.width, height: page.height })),
+      },
+    }
+  }
+
+  private requireOffice(): { cli: OfficeCliService; renderer: OfficeRenderer } {
+    if (this.options.office === undefined) {
+      throw new OfficeError('binary_missing', 'Office editing is unavailable in this build.')
+    }
+    return this.options.office
+  }
+
+  private async assertOfficeFile(path: string): Promise<void> {
+    assertOfficeFormat(path)
+    const info = await stat(path)
+    if (!info.isFile()) throw new Error(`Not a file: ${path}`)
+    if (info.size > 100 * 1024 * 1024) {
+      throw new OfficeError('file_too_large', 'Office files must be 100 MB or smaller.')
+    }
+  }
+
+  private async defaultOfficePath(
+    format: OfficeFormat,
+    requestedName: string | undefined,
+    roots: string[],
+    defaultRoot: string,
+    taskId: string | undefined,
+  ): Promise<string> {
+    const directory = taskId === undefined
+      ? defaultRoot
+      : join(this.options.outputRoot, taskId)
+    const rawName = requestedName ?? `barn-office-${new Date().toISOString().replaceAll(/[:.]/g, '-')}`
+    const safeName = Array.from(rawName).map((character) => {
+      const code = character.codePointAt(0) ?? 0
+      return code < 32 || '<>:"/\\|?*'.includes(character) ? '_' : character
+    }).join('').trim() || 'office-file'
+    const withExtension = extname(safeName).toLowerCase() === `.${format}` ? safeName : `${safeName}.${format}`
+    return this.safeWritablePath(join(directory, withExtension), roots, defaultRoot)
   }
 
   private memorySearch(
@@ -901,6 +1138,36 @@ export class ToolService {
       return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
     })
     if (!allowed) throw new Error('Path is outside the authorized file scope')
+  }
+}
+
+function officeMutationResult(result: {
+  path: string
+  action: 'created' | 'updated'
+  format: OfficeFormat
+  title: string
+}): ToolExecutionResult {
+  return {
+    content: [{ type: 'text', text: result.action === 'updated' ? `Updated ${result.path}` : `Created ${result.path}` }],
+    details: {
+      artifact: {
+        type: 'file',
+        path: result.path,
+        action: result.action,
+        format: result.format,
+        title: result.title,
+      },
+    },
+  }
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch (error) {
+    if (isMissingPath(error)) return false
+    throw error
   }
 }
 

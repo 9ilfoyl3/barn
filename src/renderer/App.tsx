@@ -772,6 +772,18 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     }
   }
 
+  async function attachDroppedFiles(files: File[]): Promise<void> {
+    const sessionId = activeSessionId ?? draftSessionId()
+    try {
+      const paths = files.map((file) => window.barn.sessions.pathForFile(file)).filter((path) => path.length > 0)
+      if (paths.length === 0) return
+      const selected = await window.barn.sessions.attachPaths(sessionId, paths)
+      setAttachments((current) => [...current, ...selected])
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    }
+  }
+
   async function clearWorkingDirectory(): Promise<void> {
     if (workingDirectory === undefined) return
     try {
@@ -899,6 +911,22 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       setTaskError(errorMessage(reason, t))
     } finally {
       setTasksLoading(false)
+    }
+  }
+
+  async function openArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.open(path)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    }
+  }
+
+  async function revealArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.reveal(path)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
     }
   }
 
@@ -1266,6 +1294,8 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             <AssistantResult
               card={card}
               onOpenLink={(url) => void openResultLink(url)}
+              onOpenFile={(path) => void openArtifact(path)}
+              onRevealFile={(path) => void revealArtifact(path)}
               {...(task === undefined ? {} : { onOpenTask: () => openTask(task) })}
             />
           )
@@ -1582,6 +1612,15 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                               variant="ghost"
                             >
                               <ConversationParts parts={message.parts} role="assistant" keyPrefix={message.key} />
+                              {message.resultCard !== undefined && (
+                                <AssistantResult
+                                  card={message.resultCard}
+                                  onOpenLink={(url) => void openResultLink(url)}
+                                  onOpenFile={(path) => void openArtifact(path)}
+                                  onRevealFile={(path) => void revealArtifact(path)}
+                                  {...(task === undefined ? {} : { onOpenTask: () => openTask(task) })}
+                                />
+                              )}
                             </MessageBubble>
                           </article>
                         )
@@ -1735,6 +1774,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                   models={composerModelOptions}
                   modelsLabel={t('modelPicker.chooseModel')}
                   onAttach={() => attachFiles()}
+                  onDropFiles={(files) => void attachDroppedFiles(files)}
                   onAttachmentsChange={setAttachments}
                   onAccessModeChange={(mode) => void selectComposerAccessMode(mode)}
                   onEffortChange={(label) => void selectComposerEffort(label)}

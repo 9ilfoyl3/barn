@@ -1,9 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   BarnBridge,
   CustomProviderConfig,
   DeleteCustomProviderInput,
   AttachmentDescriptor,
+  ArtifactBridge,
   I18nBridge,
   ModelBridge,
   ModelTestInput,
@@ -111,6 +112,11 @@ const terminal: TerminalBridge = {
   },
 }
 
+const artifacts: ArtifactBridge = {
+  open: (path: string) => ipcRenderer.invoke('artifacts:open', path),
+  reveal: (path: string) => ipcRenderer.invoke('artifacts:reveal', path),
+}
+
 const sessions: SessionBridge = {
   list: () => ipcRenderer.invoke('sessions:list'),
   create: (sessionId?: string, parentSessionId?: string) => ipcRenderer.invoke('sessions:create', sessionId, parentSessionId),
@@ -118,6 +124,8 @@ const sessions: SessionBridge = {
   prompt: (input: SessionPromptInput) => ipcRenderer.invoke('sessions:prompt', input),
   cancel: (sessionId: string) => ipcRenderer.invoke('sessions:cancel', sessionId),
   attach: (sessionId: string) => ipcRenderer.invoke('sessions:attach', sessionId) as Promise<AttachmentDescriptor[]>,
+  attachPaths: (sessionId: string, paths: string[]) => ipcRenderer.invoke('sessions:attach-paths', { sessionId, paths }) as Promise<AttachmentDescriptor[]>,
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
   chooseDirectory: () => ipcRenderer.invoke('sessions:choose-directory') as Promise<string | undefined>,
   setWorkingDirectory: (sessionId: string, workingDirectory: string) => ipcRenderer.invoke('sessions:set-working-directory', { sessionId, workingDirectory }),
   clearWorkingDirectory: (sessionId: string) => ipcRenderer.invoke('sessions:clear-working-directory', sessionId),
@@ -314,6 +322,7 @@ const api: BarnBridge = {
   models,
   browser,
   terminal,
+  artifacts,
   sessions,
   threads,
   router,
