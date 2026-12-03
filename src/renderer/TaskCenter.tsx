@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Bot,
   ChevronRight,
   CircleAlert,
   CircleX,
   Inbox,
-  LoaderCircle,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -20,6 +18,7 @@ import { useErrorToast } from './notifications'
 import { TaskApprovalCard } from './TaskApprovalCard'
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
+import { BarnMark } from './icons/BarnMark'
 
 export type TaskGroupKey = 'needsYou' | 'inProgress' | 'recent'
 
@@ -277,7 +276,7 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
     visibleColumns.push({
       key: 'inProgress',
       title: t('tasks.inProgress'),
-      icon: <LoaderCircle className="task-column-spinner" size={16} aria-hidden="true" />,
+      icon: <AnimatedStatusIcon name="loading" size={16} />,
       tasks: groups.inProgress,
     })
   }
@@ -631,7 +630,7 @@ function TaskCard({
           <span className="task-card-detail">{detail}</span>
         )}
         <span className="task-card-agent">
-          <span className="task-card-agent-avatar" aria-hidden="true"><Bot size={11} /></span>
+          <span className="task-card-agent-avatar" aria-hidden="true"><BarnMark size={12} /></span>
           <span>{t('tasks.agentName')}</span>
         </span>
         <time className="task-card-updated" dateTime={task.updatedAt}>
@@ -734,9 +733,8 @@ function TaskCard({
 }
 
 function TaskStatusGlyph({ status }: { status: TaskStatus }) {
-  if (status === 'running') return <AnimatedStatusIcon name="loading" className="task-card-status-icon" size={16} />
-  if (status === 'queued') {
-    return <LoaderCircle className="task-card-status-icon task-card-status-spin" size={16} aria-hidden="true" />
+  if (status === 'running' || status === 'queued') {
+    return <AnimatedStatusIcon name="loading" className="task-card-status-icon" size={16} />
   }
   if (status === 'completed') {
     return <AnimatedStatusIcon name="checkCircle" className="task-card-status-icon task-card-status-completed" size={16} active />

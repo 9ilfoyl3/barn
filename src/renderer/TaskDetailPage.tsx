@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   ArrowLeft,
-  Bot,
   CalendarClock,
   Check,
   Circle,
@@ -10,12 +9,10 @@ import {
   Clock3,
   Folder,
   Link2,
-  LoaderCircle,
   Monitor,
   Paperclip,
   Plus,
   Repeat2,
-  Route,
   Sparkles,
 } from 'lucide-react'
 import { Attachment01Icon } from '@hugeicons/core-free-icons'
@@ -24,6 +21,7 @@ import type { AttachmentDescriptor, SessionLiveEvent, Task } from '../shared/mod
 import { attachmentDisplayName } from '../shared/attachments'
 import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import PromptBar from './components/PromptBar'
+import { AssistantResult } from './AssistantResult'
 import { ConversationParts, PendingThinking } from './ConversationParts'
 import { MessageBubble, MessageBubbleGroup } from '@/components/beui/components/agents/message-bubble'
 import { ReplyGuideGroup } from './ReplyGuideGroup'
@@ -37,6 +35,7 @@ import {
 } from './conversation'
 import './task-detail.css'
 import { Button } from './components/Button'
+import { BarnMark } from './icons/BarnMark'
 
 const TASK_TAG_VALUES = ['work', 'reminder', 'important', 'followUp'] as const
 type TaskTagValue = typeof TASK_TAG_VALUES[number]
@@ -296,6 +295,18 @@ export function TaskDetailPage({
     }
   }
 
+  async function attachDroppedFiles(files: File[]): Promise<void> {
+    try {
+      const sessionId = await ensureTaskSession()
+      const paths = files.map((file) => window.barn.sessions.pathForFile(file)).filter((path) => path.length > 0)
+      if (paths.length === 0) return
+      const selected = await window.barn.sessions.attachPaths(sessionId, paths)
+      setAttachments((current) => [...current, ...selected])
+    } catch (reason) {
+      setError(errorMessage(reason))
+    }
+  }
+
   async function cancelRun(): Promise<void> {
     if (!pending || stopping || activeSessionId === undefined) return
     setStopping(true)
@@ -343,6 +354,22 @@ export function TaskDetailPage({
     })
   }
 
+  async function openArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.open(path)
+    } catch (reason) {
+      setError(errorMessage(reason))
+    }
+  }
+
+  async function revealArtifact(path: string): Promise<void> {
+    try {
+      await window.barn.artifacts.reveal(path)
+    } catch (reason) {
+      setError(errorMessage(reason))
+    }
+  }
+
   function renderUserMessage(message: ChatMessage) {
     return (
       <MessageBubble
@@ -369,7 +396,7 @@ export function TaskDetailPage({
         key={message.key}
       >
         <span className="task-detail-actor-avatar" aria-hidden="true">
-          {actorRole === 'router' ? <Route size={12} /> : <Bot size={12} />}
+          <BarnMark size={12} />
         </span>
         <div className="task-detail-actor-copy">
           <span className="task-detail-actor-name">
@@ -384,6 +411,14 @@ export function TaskDetailPage({
             variant="ghost"
           >
             <ConversationParts parts={message.parts} role={message.role} keyPrefix={message.key} />
+            {message.resultCard !== undefined && (
+              <AssistantResult
+                card={message.resultCard}
+                onOpenLink={() => undefined}
+                onOpenFile={(path) => void openArtifact(path)}
+                onRevealFile={(path) => void revealArtifact(path)}
+              />
+            )}
             {renderAttachments(message)}
           </MessageBubble>
         </div>
@@ -400,7 +435,7 @@ export function TaskDetailPage({
         key="task-live"
       >
         <span className="task-detail-actor-avatar" aria-hidden="true">
-          {liveActorRole === 'router' ? <Route size={12} /> : <Bot size={12} />}
+          <BarnMark size={12} />
         </span>
         <div className="task-detail-actor-copy">
           <span className="task-detail-actor-name">
@@ -531,6 +566,7 @@ export function TaskDetailPage({
               menuBackground="var(--panel-raised)"
               models={[]}
               onAttach={() => attachFiles()}
+              onDropFiles={(files) => void attachDroppedFiles(files)}
               onAttachmentsChange={setAttachments}
               onStop={() => void cancelRun()}
               onSend={(value) => void sendPrompt(value)}
@@ -564,7 +600,7 @@ export function TaskDetailPage({
               </div>
               <div className="task-detail-property-row">
                 <span className={`task-detail-origin-avatar task-detail-origin-avatar-${task.origin}`} aria-hidden="true">
-                  {task.origin === 'automation' ? 'B' : 'Y'}
+                  {task.origin === 'automation' ? <BarnMark size={12} /> : 'Y'}
                 </span>
                 <span>{task.origin === 'automation' ? t('secretary.automation') : t('secretary.you')}</span>
               </div>
@@ -653,11 +689,8 @@ export function TaskDetailPage({
 }
 
 function TaskStatusGlyph({ status }: { status: Task['status'] }) {
-  if (status === 'running') {
+  if (status === 'running' || status === 'queued') {
     return <AnimatedStatusIcon name="loading" size={15} />
-  }
-  if (status === 'queued') {
-    return <LoaderCircle className="task-detail-status-spinner" size={15} aria-hidden="true" />
   }
   if (status === 'completed') return <AnimatedStatusIcon name="checkCircle" size={15} active />
   if (status === 'failed') return <CircleX size={15} aria-hidden="true" />

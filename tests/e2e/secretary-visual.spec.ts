@@ -72,6 +72,7 @@ test('renders the sessionless personal-secretary workspace and structured result
     await expect(page.locator('.app-topbar .secretary-search')).toBeVisible()
     await expect(page.locator('.app-rail')).toBeVisible()
     await expect(page.locator('.routines-header')).toBeVisible()
+    await expect(page.locator('.account-avatar')).toHaveText('E')
     await expect(page.locator('.task-rail')).toBeVisible()
     await expect(page.locator('.prompt-bar')).toBeVisible()
 
@@ -93,6 +94,8 @@ test('renders the sessionless personal-secretary workspace and structured result
     await expect(page.getByText('No completed tasks yet', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Review', exact: true }).click()
     await expect(page.locator('.task-rail-card')).toHaveCount(2)
+    await expect(page.locator('.task-rail-tag-app-automation [data-barn-mark]')).toBeVisible()
+    await expect(page.locator('.task-rail-tag-app-user [data-barn-mark]')).toHaveCount(0)
     const taskRailCardLayout = await page.locator('.task-rail-card').first().evaluate((card) => {
       const state = card.querySelector('.task-rail-state')!.getBoundingClientRect()
       const main = card.querySelector('.task-rail-card-main')!.getBoundingClientRect()
@@ -116,12 +119,14 @@ test('renders the sessionless personal-secretary workspace and structured result
       const tasks = document.querySelector('.task-rail')!.getBoundingClientRect()
       const messageList = document.querySelector('.message-list')!.getBoundingClientRect()
       const composerDock = document.querySelector('.composer-dock')!.getBoundingClientRect()
-      return { rail, workspace, routines, conversation, tasks, messageList, composerDock }
+      const promptBar = document.querySelector('.barn-prompt-bar')!.getBoundingClientRect()
+      return { rail, workspace, routines, conversation, tasks, messageList, composerDock, promptBar }
     })
     expect(layout.rail.right).toBeLessThanOrEqual(layout.workspace.left)
     expect(layout.routines.right).toBeLessThanOrEqual(layout.conversation.left)
     expect(layout.conversation.right).toBeLessThanOrEqual(layout.tasks.left)
     expect(Math.abs(layout.messageList.width - layout.composerDock.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(layout.messageList.width - layout.promptBar.width)).toBeLessThanOrEqual(1)
     await expect(page.locator('.session-row')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /New session/i })).toHaveCount(0)
     await expect(page.getByText('Side Chat', { exact: true })).toHaveCount(0)
@@ -129,13 +134,16 @@ test('renders the sessionless personal-secretary workspace and structured result
     const palette = await page.evaluate(() => {
       const user = getComputedStyle(document.querySelector('.chat-message.user')!)
       const assistant = getComputedStyle(document.querySelector('.chat-message.assistant')!)
+      const conversation = getComputedStyle(document.querySelector('.conversation-view')!)
       return {
         userBackground: user.backgroundColor,
         userColor: getComputedStyle(document.querySelector('.chat-message.user .message-copy')!).color,
         assistantBackground: assistant.backgroundColor,
+        conversationBackground: conversation.backgroundColor,
       }
     })
     expect(palette.userBackground).not.toBe(palette.assistantBackground)
+    expect(palette.assistantBackground).toBe(palette.conversationBackground)
     expect(palette.userColor).toBe('rgb(255, 255, 255)')
 
     await page.screenshot({ path: 'test-results/barn-secretary-final.png', fullPage: true })
