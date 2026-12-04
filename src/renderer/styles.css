@@ -2544,6 +2544,10 @@ select:focus-visible {
 .preset-card {
   display: grid;
   width: 100%;
+  height: auto;
+  align-content: start;
+  justify-content: stretch;
+  justify-items: stretch;
   gap: 4px;
   margin-bottom: 22px;
   border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
@@ -2555,6 +2559,7 @@ select:focus-visible {
   color: var(--text);
   cursor: pointer;
   text-align: left;
+  white-space: normal;
 }
 
 .preset-card:hover {

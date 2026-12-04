@@ -72,9 +72,30 @@ test('configures Volcengine Ark and completes a Responses API call', async () =>
     expect(requests[0]).not.toHaveProperty('prompt_cache_retention')
     expect(requests[0]).not.toHaveProperty('prompt_cache_options')
 
-    await expect(page.locator('.model-library-row').filter({ hasText: 'DeepSeek V4.1 Flash' })).toBeVisible()
-    await page.getByRole('button', { name: 'Add provider' }).click()
-    await page.getByRole('button', { name: 'Volcengine Ark', exact: true }).click()
+    const modelRow = page.locator('.model-library-row').filter({ hasText: 'DeepSeek V4.1 Flash' })
+    await expect(modelRow).toBeVisible()
+
+    await page.getByRole('button', { name: 'Default model' }).click()
+    await page.waitForTimeout(500)
+    const selectLayering = await page.evaluate(() => {
+      const list = document.querySelector<HTMLElement>('[role="listbox"]:not([aria-hidden="true"])')
+      const effort = document.querySelector<HTMLElement>('[aria-label="Reasoning effort"]')
+      if (list === null || effort === null) throw new Error('Open select or reasoning control is missing')
+      const listRect = list.getBoundingClientRect()
+      const effortRect = effort.getBoundingClientRect()
+      const left = Math.max(listRect.left, effortRect.left)
+      const right = Math.min(listRect.right, effortRect.right)
+      const top = Math.max(listRect.top, effortRect.top)
+      const bottom = Math.min(listRect.bottom, effortRect.bottom)
+      if (right <= left || bottom <= top) return { overlap: false, listOwnsHit: true }
+      const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+      return { overlap: true, listOwnsHit: hit !== null && list.contains(hit) }
+    })
+    expect(selectLayering).toEqual({ overlap: true, listOwnsHit: true })
+    await page.screenshot({ path: 'test-results/barn-ark-select-layering.png', fullPage: true })
+    await page.keyboard.press('Escape')
+
+    await modelRow.getByRole('button', { name: 'Edit config: DeepSeek V4.1 Flash' }).click()
     await expect(page.getByRole('heading', { name: 'Edit Volcengine Ark' })).toBeVisible()
     await expect(page.getByLabel('Provider ID')).toHaveAttribute('readonly', '')
     await page.getByLabel('Display name').fill('Volcengine Ark Edited')

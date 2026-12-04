@@ -521,6 +521,13 @@
   padding: 12px 16px;
 }
 
+.model-library-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .model-library-row + .model-library-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
 }
@@ -873,4 +880,10 @@
 .settings-row-control:has(.beui-select-trigger) {
   position: relative;
   z-index: 20;
+}
+
+.settings-row-control:has([data-state="open"]),
+.form-grid > label:has([data-state="open"]) {
+  position: relative;
+  z-index: 30;
 }
