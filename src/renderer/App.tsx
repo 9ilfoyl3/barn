@@ -817,21 +817,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   function openRoutine(routineId: string): void {
     const durable = routineNotifications.find((notification) => notification.id === routineId)
     if (durable !== undefined) {
-      void window.barn.tasks.get(durable.taskId)
-        .then((task) => {
-          const prompt = durable.prompt ?? task.prompt ?? task.visiblePrompt
-          if (prompt === undefined) {
-            setSelectedTaskId(task.id)
-            setView('task-detail')
-            return
-          }
-          setView('conversation')
-          setInput(prompt)
-          requestAnimationFrame(() => {
-            document.querySelector<HTMLElement>('.barn-prompt-inline .prompt-input-editor')?.focus()
-          })
-        })
-        .catch((reason: unknown) => setError(errorMessage(reason, t)))
+      // The card title is the concise action. Its hidden prompt is a complete
+      // agent request with source context, which is too much to edit in full.
+      setView('conversation')
+      setInput(durable.title)
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('.barn-prompt-inline .prompt-input-editor')?.focus()
+      })
       return
     }
     const surface = listRef.current

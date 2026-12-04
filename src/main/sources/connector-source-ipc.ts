@@ -4,6 +4,16 @@ import type { CreateConnectorSourceInput } from '../../shared/models'
 import type { ConnectorSourceService } from './connector-source-service'
 
 const sourceIdSchema = z.string().uuid()
+const semanticSchema = z.object({
+  query: z.string().trim().min(1).max(2_000),
+  minConfidence: z.number().min(0).max(1),
+}).strict()
+const triggerSchema = z.object({
+  actors: z.array(z.string().trim().min(1).max(200)).max(20),
+  keywords: z.array(z.string().trim().min(1).max(100)).max(20),
+  mentionMe: z.boolean(),
+  semantic: semanticSchema.optional(),
+}).strict()
 const sharedConfigFields = {
   connectorId: z.string().trim().min(1).max(200),
   events: z.array(z.enum(['issues', 'pullRequests', 'messages', 'todos'])).min(1).max(2),
@@ -12,6 +22,7 @@ const sharedConfigFields = {
   purpose: z.enum(['analysis', 'reply']).optional(),
   instruction: z.string().trim().min(1).max(20_000).optional(),
   mode: z.enum(['observe', 'active']).optional(),
+  trigger: triggerSchema.optional(),
 } as const
 const githubConfigSchema = z.object({
   kind: z.literal('github'),

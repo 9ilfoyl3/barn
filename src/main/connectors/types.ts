@@ -2,7 +2,9 @@ import type {
   ConnectorCapabilityDefinition,
   ConnectorConfig,
   ConnectorDefinition,
+  ConnectorIdentity,
 } from '../../shared/models'
+import type { ConnectorEventSource } from './event-source'
 
 export interface ConnectorRecord {
   id: string
@@ -25,6 +27,8 @@ export interface ConnectorExecutionContext {
 export interface ConnectorAdapter {
   kind: string
   test(context: ConnectorExecutionContext): Promise<{ message: string }>
+  identity?(context: ConnectorExecutionContext): Promise<ConnectorIdentity | undefined>
+  events?: ConnectorEventSource
   call(
     context: ConnectorExecutionContext,
     capability: ConnectorCapabilityDefinition,

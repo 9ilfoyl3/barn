@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import type { ConnectorCapabilityDefinition } from '../../shared/models'
+import type { ConnectorCapabilityDefinition, ConnectorIdentity } from '../../shared/models'
 import type { ConnectorAdapter, ConnectorExecutionContext } from './types'
 import type { DingTalkRuntimeClient } from './dingtalk-runtime'
+import { DingtalkEventSource } from './dingtalk-event-source'
 
 const searchContactArgsSchema = z.object({
   query: z.string().trim().min(1).max(200),
@@ -66,6 +67,7 @@ const sendMessageArgsSchema = z.object({
 
 export class DingTalkConnectorAdapter implements ConnectorAdapter {
   readonly kind = 'dingtalk'
+  readonly events = new DingtalkEventSource()
 
   constructor(private readonly runtime: DingTalkRuntimeClient) {}
 
@@ -75,6 +77,17 @@ export class DingTalkConnectorAdapter implements ConnectorAdapter {
     if (!status.authenticated) throw new Error('Sign in to DingTalk first')
     const identity = [status.userName, status.organization].filter((value) => value !== undefined).join(' · ')
     return { message: identity.length > 0 ? `Connected to DingTalk as ${identity}` : 'Connected to DingTalk' }
+  }
+
+  async identity(_context: ConnectorExecutionContext): Promise<ConnectorIdentity | undefined> {
+    const status = await this.runtime.status()
+    if (!status.authenticated) return undefined
+    const aliases = [status.userName, status.userId].filter((value): value is string => value !== undefined)
+    return {
+      ...(status.userId === undefined ? {} : { id: status.userId }),
+      ...(status.userName === undefined ? {} : { name: status.userName }),
+      ...(aliases.length === 0 ? {} : { aliases }),
+    }
   }
 
   async call(

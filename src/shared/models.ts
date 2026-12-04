@@ -184,6 +184,19 @@ export interface ConnectorInstance {
   updatedAt: string
 }
 
+/** Non-secret provider identity used to recognize mentions directed at the connected user. */
+export interface ConnectorIdentity {
+  id?: string
+  name?: string
+  aliases?: string[]
+}
+
+export interface ConnectorMention {
+  id?: string
+  name: string
+  isSelf: boolean
+}
+
 export interface CreateConnectorInput {
   kind: string
   name: string
@@ -242,6 +255,7 @@ export interface DingTalkRuntimeStatus {
   authenticated: boolean
   version?: string
   organization?: string
+  userId?: string
   userName?: string
   message?: string
 }
@@ -769,6 +783,20 @@ export type ConnectorSourceEventKind =
 export type ConnectorWatchPurpose = 'analysis' | 'reply'
 export type ConnectorSourceOrigin = 'github-default' | 'router'
 
+export interface ConnectorSemanticFilter {
+  /** Natural-language relevance description evaluated by the configured model. */
+  query: string
+  minConfidence: number
+}
+
+/** Provider-independent event matching rules. Signals combine with OR after actor scoping. */
+export interface ConnectorTriggerPolicy {
+  actors: string[]
+  keywords: string[]
+  mentionMe: boolean
+  semantic?: ConnectorSemanticFilter
+}
+
 export interface GithubConnectorSourceConfig {
   kind: 'github'
   connectorId: string
@@ -776,6 +804,7 @@ export interface GithubConnectorSourceConfig {
   owner?: string
   repo?: string
   actors?: string[]
+  trigger?: ConnectorTriggerPolicy
   events: Array<'issues' | 'pullRequests'>
   pollSeconds: number
   origin?: ConnectorSourceOrigin
@@ -791,6 +820,7 @@ export interface DingtalkConnectorSourceConfig {
   userId?: string
   targetLabel?: string
   keywords: string[]
+  trigger?: ConnectorTriggerPolicy
   events: Array<'messages' | 'todos'>
   pollSeconds: number
   origin?: ConnectorSourceOrigin

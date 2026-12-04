@@ -25,6 +25,7 @@ function fakeRuntime(status: Awaited<ReturnType<DingTalkRuntimeClient['status']>
   authenticated: true,
   version: '1.0.69',
   organization: 'Acme',
+  userId: 'user-maya',
   userName: 'Maya',
 }) {
   const runJson = vi.fn(async () => ({ ok: true }))
@@ -44,6 +45,11 @@ describe('DingTalk connector', () => {
 
     await expect(adapter.test({ connector, secrets: {} })).resolves.toEqual({
       message: 'Connected to DingTalk as Maya · Acme',
+    })
+    await expect(adapter.identity({ connector, secrets: {} })).resolves.toEqual({
+      id: 'user-maya',
+      name: 'Maya',
+      aliases: ['Maya', 'user-maya'],
     })
   })
 

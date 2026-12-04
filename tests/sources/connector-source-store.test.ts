@@ -67,4 +67,40 @@ describe('ConnectorSourceStore', () => {
     }])
     reopened.close()
   })
+
+  it('normalizes semantic, mention, keyword, and actor trigger rules', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'barn-connector-trigger-store-'))
+    const store = await openStore(directory)
+    const source = store.connectorSources.create({
+      name: 'Technical mentions',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'connector-1',
+        conversationId: 'cid_technical',
+        keywords: ['legacy-keyword'],
+        trigger: {
+          actors: [' Alice ', 'alice'],
+          keywords: [' deployment ', 'deployment'],
+          mentionMe: true,
+          semantic: {
+            query: 'Code-related technical work',
+            minConfidence: 0.72,
+          },
+        },
+        events: ['messages'],
+        pollSeconds: 180,
+      },
+    })
+
+    expect(source.config).toMatchObject({
+      keywords: ['deployment'],
+      trigger: {
+        actors: ['alice'],
+        keywords: ['deployment'],
+        mentionMe: true,
+        semantic: { query: 'Code-related technical work', minConfidence: 0.72 },
+      },
+    })
+    store.close()
+  })
 })

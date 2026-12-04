@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type {
+  ConnectorCapabilityDefinition,
   ConnectorCallInput,
   ConnectorCallResult,
   ConnectorConfig,
   ConnectorConfigValue,
   ConnectorDefinition,
+  ConnectorIdentity,
   ConnectorInstance,
   ConnectorTestResult,
   CreateConnectorInput,
@@ -16,6 +18,7 @@ import type {
 import type { ActionRecord, ActionRequestInput } from '../actions/types'
 import type { ConnectorCredentialStore } from './connector-credentials'
 import type { ConnectorStore } from './connector-store'
+import type { ConnectorEventSource } from './event-source'
 import type { ConnectorAdapter, ConnectorDefinitionMap, ConnectorRecord } from './types'
 
 export interface ConnectorActionService {
@@ -107,6 +110,7 @@ export class ConnectorService {
       ...(config === undefined ? {} : { config }),
       ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
     }))
+    this.reconcileDirectWriteApprovals()
     this.onChanged?.()
     return updated
   }
@@ -204,7 +208,7 @@ export class ConnectorService {
       }
       const definition = this.definitions.get(record.kind)
       const capability = definition?.capabilities.find((entry) => entry.id === parsed.data.capability)
-      if (capability?.risk !== 'external-write' || capability.requiresApproval !== false) continue
+      if (capability === undefined || !directWriteEnabled(record, capability)) continue
       actions.cancel(action.id, 'Cancelled because this connector now executes direct sends without approval.')
       try {
         permissions.resolve(action.approvalId, 'denied')
@@ -248,6 +252,19 @@ export class ConnectorService {
     return this.call(input, context)
   }
 
+  /** Read the connected account identity without exposing credentials or invoking a provider effect. */
+  async identity(connectorId: string): Promise<ConnectorIdentity | undefined> {
+    const { record, secrets } = await this.executionContext(connectorId)
+    const adapter = this.adapters.get(record.kind)
+    if (adapter?.identity === undefined) return undefined
+    return adapter.identity({ connector: record, secrets })
+  }
+
+  /** A connector-owned polling strategy for source events, when it has one. */
+  eventSource(kind: string): ConnectorEventSource | undefined {
+    return this.adapters.get(kind)?.events
+  }
+
   async call(input: ConnectorCallInput, context: ConnectorCallContext = {}): Promise<ConnectorCallResult> {
     const { record, secrets } = await this.executionContext(input.connectorId)
     if (!record.enabled) throw new Error('This connector is disabled')
@@ -257,7 +274,7 @@ export class ConnectorService {
     const adapter = this.adapters.get(record.kind)
     if (adapter === undefined) throw new Error(`${record.kind} connector adapter is unavailable`)
 
-    if (capability.risk === 'external-write' && capability.requiresApproval === false) {
+    if (directWriteEnabled(record, capability)) {
       try {
         const value = await adapter.call({ connector: record, secrets }, capability, input.arguments)
         this.store.setError(record.id, undefined)
@@ -376,7 +393,11 @@ export class ConnectorService {
             ? 'ready'
             : 'needs_setup',
       config: record.config,
-      capabilities: definition.capabilities,
+      capabilities: definition.capabilities.map((capability) =>
+        capability.requiresApproval === false && record.config.allowDirectSend === false
+          ? { ...capability, requiresApproval: true }
+          : capability,
+      ),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     }
@@ -445,6 +466,12 @@ function hasConfigValue(value: ConnectorConfigValue | undefined): boolean {
   if (value === undefined) return false
   if (typeof value === 'string') return value.trim().length > 0
   return true
+}
+
+function directWriteEnabled(record: ConnectorRecord, capability: ConnectorCapabilityDefinition): boolean {
+  return capability.risk === 'external-write'
+    && capability.requiresApproval === false
+    && record.config.allowDirectSend !== false
 }
 
 function effectIdempotencyKey(

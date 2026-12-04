@@ -49,7 +49,7 @@ describe('DingTalk runtime', () => {
         return { stdout: JSON.stringify({ success: true, authenticated: true }) }
       }
       if (args[0] === 'profile' && args[1] === 'list') {
-        return { stdout: JSON.stringify({ profiles: [{ corpName: 'Acme', userName: 'Maya', isOrgCurrent: true }] }) }
+        return { stdout: JSON.stringify({ profiles: [{ corpName: 'Acme', userId: 'user-maya', userName: 'Maya', isOrgCurrent: true }] }) }
       }
       return {}
     })
@@ -60,6 +60,7 @@ describe('DingTalk runtime', () => {
       authenticated: true,
       version: '1.0.69',
       organization: 'Acme',
+      userId: 'user-maya',
       userName: 'Maya',
     })
     expect(calls[0]?.file).toBe(binary)

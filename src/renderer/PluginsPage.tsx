@@ -70,8 +70,8 @@ const DINGTALK_CAPABILITY_COPY = {
     zh: { name: '读取消息', description: '读取指定钉钉会话中的最近消息。' },
   },
   'dingtalk.send': {
-    en: { name: 'Send message', description: 'Send a DingTalk message immediately as the connected user.' },
-    zh: { name: '发送消息', description: '以当前登录用户身份直接发送钉钉消息。' },
+    en: { name: 'Send message', description: 'Send a DingTalk message as the connected user. Direct send can be turned off in the connection settings.' },
+    zh: { name: '发送消息', description: '以当前登录用户身份发送钉钉消息；可在连接设置中关闭直接发送。' },
   },
 } as const
 
@@ -91,11 +91,13 @@ const DINGTALK_SETUP_COPY = {
     installed: 'Installation complete',
     installedDescription: 'Sign in with your browser to let Barn access DingTalk with your account permissions.',
     connected: 'DingTalk connected',
-    connectedDescription: 'Your DingTalk account is ready. Messages send directly as the signed-in user.',
+    connectedDescription: 'Your DingTalk account is ready. Choose whether messages send directly or wait for approval.',
     connectedAs: 'Connected as',
     reconnect: 'Sign in again',
     done: 'Done',
     checking: 'Checking DingTalk…',
+    allowDirectSend: 'Allow direct send',
+    allowDirectSendDescription: 'When enabled, Barn can send messages as you without a separate approval. Turn it off to require approval for every send.',
   },
   zh: {
     title: '连接钉钉',
@@ -107,11 +109,13 @@ const DINGTALK_SETUP_COPY = {
     installed: '安装完成',
     installedDescription: '请在浏览器中登录，并授权 Barn 使用你的钉钉账号。',
     connected: '钉钉已连接',
-    connectedDescription: '你的钉钉账号已就绪。消息会直接以当前登录账号发送。',
+    connectedDescription: '你的钉钉账号已就绪。你可以选择直接发送消息，或让每次发送都先等待确认。',
     connectedAs: '当前账号',
     reconnect: '重新登录',
     done: '完成',
     checking: '正在检查钉钉连接…',
+    allowDirectSend: '允许直接发送',
+    allowDirectSendDescription: '开启后，Barn 可以直接以你的身份发送消息，无需逐条确认；关闭后，每次发送都会先等待你的确认。',
   },
 } as const
 
@@ -138,6 +142,7 @@ export function PluginsPage({ onTrySkill }: { onTrySkill?: (skill: SkillSummary)
   const selectedInstances = selectedDefinition === undefined
     ? []
     : instances.filter((instance) => instance.kind === selectedDefinition.kind)
+  const directSendEnabled = selectedInstances.every((instance) => instance.config.allowDirectSend !== false)
   const normalizedQuery = query.trim().toLocaleLowerCase()
 
   const filteredDefinitions = useMemo(() => definitions.filter((definition) => {
@@ -461,7 +466,9 @@ export function PluginsPage({ onTrySkill }: { onTrySkill?: (skill: SkillSummary)
               <span className={`plugins-risk plugins-risk-${capability.risk}`}>
                 {capability.risk === 'external-write'
                   ? capability.requiresApproval === false
-                    ? DIRECT_WRITE_LABEL[i18n.language === 'zh-CN' ? 'zh' : 'en']
+                    ? directSendEnabled
+                      ? DIRECT_WRITE_LABEL[i18n.language === 'zh-CN' ? 'zh' : 'en']
+                      : t('plugins.approvalRequired')
                     : t('plugins.approvalRequired')
                   : t('plugins.readOnly')}
               </span>
@@ -476,6 +483,9 @@ export function PluginsPage({ onTrySkill }: { onTrySkill?: (skill: SkillSummary)
             </li>
           ))}
         </ul>
+        {(selectedDefinition.kind === 'github' || selectedDefinition.kind === 'dingtalk') && (
+          <p className="plugins-detail-privacy">{t('plugins.semanticWatchPrivacy')}</p>
+        )}
       </section>
     </div>
   )
@@ -699,9 +709,9 @@ function ConnectorEditor({
         instance={instance}
         language={i18n.language}
         onCancel={onCancel}
-        onComplete={() => onSave({
+        onComplete={(config) => onSave({
           name: translatedDefinitionName(definition, t),
-          config: {},
+          config,
           credentials: {},
         })}
       />
@@ -832,11 +842,16 @@ function DingTalkSetup({
   instance?: ConnectorInstance | undefined
   language: string
   onCancel(): void
-  onComplete(): void
+  onComplete(config: { allowDirectSend: boolean }): void
 }) {
   const copy = DINGTALK_SETUP_COPY[language === 'zh-CN' ? 'zh' : 'en']
   const [status, setStatus] = useState<DingTalkRuntimeStatus>()
   const [busy, setBusy] = useState<'install' | 'login'>()
+  const [allowDirectSend, setAllowDirectSend] = useState(instance?.config.allowDirectSend !== false)
+
+  function complete(): void {
+    onComplete({ allowDirectSend })
+  }
 
   useEffect(() => {
     let active = true
@@ -866,7 +881,7 @@ function DingTalkSetup({
     try {
       const next = await window.barn.dingtalk.login()
       setStatus(next)
-      onComplete()
+      complete()
     } catch (reason) {
       notifyError(errorMessage(reason))
     } finally {
@@ -913,6 +928,19 @@ function DingTalkSetup({
         </div>
       )}
 
+      <label className="plugin-check-row dingtalk-direct-send">
+        <input
+          aria-label={copy.allowDirectSend}
+          type="checkbox"
+          checked={allowDirectSend}
+          onChange={(event) => setAllowDirectSend(event.target.checked)}
+        />
+        <span>
+          <strong>{copy.allowDirectSend}</strong>
+          <small>{copy.allowDirectSendDescription}</small>
+        </span>
+      </label>
+
       <footer className="plugin-editor-actions">
         <Button className="secondary-button" type="button" onClick={onCancel}>{tCancel(language)}</Button>
         {status?.authenticated ? (
@@ -927,7 +955,7 @@ function DingTalkSetup({
             >
               {copy.reconnect}
             </Button>
-            <Button className="primary-button" type="button" onClick={onComplete}>{copy.done}</Button>
+            <Button className="primary-button" type="button" onClick={complete}>{copy.done}</Button>
           </>
         ) : status?.installed ? (
           <Button

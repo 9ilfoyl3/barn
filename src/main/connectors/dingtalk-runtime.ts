@@ -13,6 +13,7 @@ const LOGIN_TIMEOUT_MS = 300_000
 const COMMAND_TIMEOUT_MS = 30_000
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024
 const EXIT_DRAIN_GRACE_MS = 500
+const STATUS_CACHE_MS = 15_000
 
 interface RuntimeAsset {
   archive: string
@@ -56,6 +57,7 @@ export interface DingTalkRuntimeClient {
 
 interface ParsedRuntimeIdentity {
   organization?: string
+  userId?: string
   userName?: string
 }
 
@@ -67,6 +69,7 @@ export class DingTalkRuntime implements DingTalkRuntimeClient {
   private readonly runtimeDir: string
   private readonly configDir: string
   private readonly binary: string
+  private cachedStatus: { at: number; value: DingTalkRuntimeStatus } | undefined
 
   constructor(rootDir: string, options: DingTalkRuntimeOptions = {}) {
     this.platform = options.platform ?? process.platform
@@ -79,6 +82,15 @@ export class DingTalkRuntime implements DingTalkRuntimeClient {
   }
 
   async status(): Promise<DingTalkRuntimeStatus> {
+    if (this.cachedStatus !== undefined && Date.now() - this.cachedStatus.at < STATUS_CACHE_MS) {
+      return this.cachedStatus.value
+    }
+    const value = await this.readStatus()
+    this.cachedStatus = { at: Date.now(), value }
+    return value
+  }
+
+  private async readStatus(): Promise<DingTalkRuntimeStatus> {
     if (!(await exists(this.binary))) return { installed: false, authenticated: false }
     const version = RUNTIME_VERSION.replace(/^v/u, '')
     try {
@@ -109,7 +121,10 @@ export class DingTalkRuntime implements DingTalkRuntimeClient {
   }
 
   async install(): Promise<DingTalkRuntimeStatus> {
-    if (await exists(this.binary)) return this.status()
+    if (await exists(this.binary)) {
+      this.cachedStatus = undefined
+      return this.status()
+    }
     const asset = resolveRuntimeAsset(this.platform, this.arch)
     if (asset === undefined) throw new Error('DingTalk support is not available for this device')
 
@@ -140,6 +155,7 @@ export class DingTalkRuntime implements DingTalkRuntimeClient {
       await rm(archivePath, { force: true })
       await rm(this.runtimeDir, { recursive: true, force: true })
       await rename(staging, this.runtimeDir)
+      this.cachedStatus = undefined
       return this.status()
     } catch (error) {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined)
@@ -154,12 +170,14 @@ export class DingTalkRuntime implements DingTalkRuntimeClient {
       timeoutMs: LOGIN_TIMEOUT_MS,
     })
     if (result.code !== 0) throw new Error(safeRuntimeMessage(result.stderr || result.stdout))
+    this.cachedStatus = undefined
     const status = await this.status()
     if (!status.authenticated) throw new Error('DingTalk sign-in did not complete')
     return status
   }
 
   async logout(): Promise<void> {
+    this.cachedStatus = undefined
     if (!(await exists(this.binary))) return
     const result = await this.processRunner.run(this.binary, ['auth', 'logout', '--yes', '--format', 'json'], {
       env: this.commandEnv(),
@@ -331,9 +349,11 @@ function readIdentity(payload: Record<string, unknown>): ParsedRuntimeIdentity {
   const profile = profiles.find((entry) => entry.isOrgCurrent === true) ?? profiles[0]
   if (profile === undefined) return {}
   const organization = firstString(profile.corpName, profile.orgName, profile.organizationName)
+  const userId = firstString(profile.userId, profile.userID, profile.staffId)
   const userName = firstString(profile.userName, profile.name, profile.nick)
   return {
     ...(organization === undefined ? {} : { organization }),
+    ...(userId === undefined ? {} : { userId }),
     ...(userName === undefined ? {} : { userName }),
   }
 }

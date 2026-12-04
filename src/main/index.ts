@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { registerModelIpc } from './ipc'
 import { ModelService } from './models/model-service'
 import { registerRuntimeIpc } from './platform/runtime-ipc'
@@ -22,6 +22,7 @@ import { registerLocalSourceIpc } from './sources/local-source-ipc'
 import { LocalSourceService } from './sources/local-source-service'
 import { ConnectorSourceService } from './sources/connector-source-service'
 import { registerConnectorSourceIpc } from './sources/connector-source-ipc'
+import { ModelConnectorSemanticClassifier, type ConnectorSemanticClassifier } from './sources/connector-semantic-classifier'
 import { PermissionService } from './permissions/permission-service'
 import { TaskConversationService } from './tasks/task-conversation-service'
 import { ModelTaskRouterDecisionEngine } from './tasks/task-router-coordinator'
@@ -207,10 +208,11 @@ function resumeWork(): void {
   taskKeeper?.kick()
   void memoryExtractionService?.runOnce().catch(() => undefined)
   void localSourceService?.pollNow()
+  void connectorSourceService?.pollNow().catch(() => undefined)
   void actionService?.runDue()
 }
 
-function trustedSender(event: IpcMainInvokeEvent): boolean {
+function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   const url = event.senderFrame?.url ?? ''
   const devUrl = process.env.ELECTRON_RENDERER_URL
   return url.startsWith('file://')
@@ -373,6 +375,7 @@ void app.whenReady().then(async () => {
     const testBridge = globalThis as typeof globalThis & {
       barnTestKillRuntime?: (runtimeId: string) => Promise<boolean>
       barnTestRuntimeSnapshot?: () => ReturnType<SessionRuntimeManager['snapshot']>
+      barnTestClassifyConnectorEvents?: ConnectorSemanticClassifier['classify']
     }
     testBridge.barnTestKillRuntime = async (runtimeId: string) => {
       const runtime = runtimeController.snapshot().find((entry) => entry.runtimeId === runtimeId)
@@ -449,28 +452,41 @@ void app.whenReady().then(async () => {
   taskActionCoordinator.start()
   localSourceService = new LocalSourceService(sessionStore.localSources, taskService)
   localSourceService.start()
+  const connectorSemanticClassifier = new ModelConnectorSemanticClassifier(modelService)
   connectorSourceService = new ConnectorSourceService(
     sessionStore.connectorSources,
     taskService,
     connectorService,
-    { getAutomationSettings: () => localSourceService!.getAutomationSettings() },
+    {
+      getAutomationSettings: () => localSourceService!.getAutomationSettings(),
+      semanticClassifier: connectorSemanticClassifier,
+    },
   )
+  if (process.env.BARN_E2E === '1') {
+    (globalThis as typeof globalThis & {
+      barnTestClassifyConnectorEvents?: ConnectorSemanticClassifier['classify']
+    }).barnTestClassifyConnectorEvents = (input, signal) => connectorSemanticClassifier.classify(input, signal)
+    ipcMain.handle('test:classify-connector-events', (event, input) => {
+      if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender')
+      return connectorSemanticClassifier.classify(input as Parameters<ConnectorSemanticClassifier['classify']>[0])
+    })
+  }
   connectorSourceService.start()
-  registerModelIpc(modelService, trustedSender)
-  registerMemoryIpc(memoryService, trustedSender)
-  registerConnectorIpc(connectorService, trustedSender)
-  registerDingTalkIpc(dingTalkRuntime, trustedSender)
-  registerSkillIpc(skillService, trustedSender)
-  registerSessionIpc(sessionStore, agentService, join(workspaceRoot, 'attachments'), trustedSender, () => nativeLocale())
-  registerArtifactIpc(trustedSender, [workspaceRoot, outputRoot, privateTempRoot, ...accessRoots])
-  registerThreadIpc(threadService, trustedSender)
-  registerDelegationIpc(trustedSender)
-  registerTaskIpc(taskService, taskConversationService, trustedSender)
-  registerRoutineIpc(sessionStore.routines, trustedSender)
-  registerRouterIpc(routerService, trustedSender)
-  registerPermissionIpc(permissionService, trustedSender)
-  registerLocalSourceIpc(localSourceService, trustedSender)
-  registerConnectorSourceIpc(connectorSourceService, trustedSender)
+  registerModelIpc(modelService, isTrustedSender)
+  registerMemoryIpc(memoryService, isTrustedSender)
+  registerConnectorIpc(connectorService, isTrustedSender)
+  registerDingTalkIpc(dingTalkRuntime, isTrustedSender)
+  registerSkillIpc(skillService, isTrustedSender)
+  registerSessionIpc(sessionStore, agentService, join(workspaceRoot, 'attachments'), isTrustedSender, () => nativeLocale())
+  registerArtifactIpc(isTrustedSender, [workspaceRoot, outputRoot, privateTempRoot, ...accessRoots])
+  registerThreadIpc(threadService, isTrustedSender)
+  registerDelegationIpc(isTrustedSender)
+  registerTaskIpc(taskService, taskConversationService, isTrustedSender)
+  registerRoutineIpc(sessionStore.routines, isTrustedSender)
+  registerRouterIpc(routerService, isTrustedSender)
+  registerPermissionIpc(permissionService, isTrustedSender)
+  registerLocalSourceIpc(localSourceService, isTrustedSender)
+  registerConnectorSourceIpc(connectorSourceService, isTrustedSender)
   diagnosticsService = new DiagnosticsService(
     sessionStore,
     localSourceService,
@@ -479,7 +495,7 @@ void app.whenReady().then(async () => {
     () => browserService,
     () => agentService?.runtimeSnapshot() ?? [],
   )
-  registerDiagnosticsIpc(diagnosticsService, trustedSender)
+  registerDiagnosticsIpc(diagnosticsService, isTrustedSender)
   memoryExtractionService = new MemoryExtractionService(sessionStore, modelService, {
     threads: threadService,
     isRouterIdle: () => {
@@ -491,9 +507,9 @@ void app.whenReady().then(async () => {
   sessionStore.runRetention()
   maintenanceTimer = setInterval(() => sessionStore?.runRetention(), 24 * 60 * 60 * 1_000)
   maintenanceTimer.unref()
-  registerRuntimeIpc(shellService, trustedSender, () => nativeLocale())
-  registerBrowserIpc(() => browserService, trustedSender)
-  registerTerminalIpc(terminalService, trustedSender)
+  registerRuntimeIpc(shellService, isTrustedSender, () => nativeLocale())
+  registerBrowserIpc(() => browserService, isTrustedSender)
+  registerTerminalIpc(terminalService, isTrustedSender)
   await createWindow()
   lifecycle = new AlwaysOnLifecycle({
     showWindow,

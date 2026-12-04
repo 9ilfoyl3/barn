@@ -14,9 +14,11 @@ Barn downloads a pinned official DingTalk component release for the current macO
 
 The component owns OAuth token storage and refresh in the operating-system credential store. Barn stores no DingTalk token in connector credentials. Connector readiness is created only after authorization succeeds. Removing the connector attempts a local DingTalk logout before reloading the connector list.
 
+The runtime caches the read-only authentication snapshot for a short interval so one source pass that reads messages and todos does not start the status and profile commands for each capability. Install, sign-in, and sign-out invalidate the cache.
+
 At startup, Barn also clears legacy DingTalk Webhook and signing credentials from existing connector records. It keeps the record itself so the user can sign in again, but removes secrets that the account connector no longer uses.
 
-The first capability set is: contact search, calendar list, task list, message search, recent message reading, and sending a message as the signed-in user. Reads use the connector external-read policy. DingTalk sending is an explicit product exception: the capability is marked `requiresApproval: false`, so the allowlisted send command executes immediately and returns its result without creating an approval action. Other connector writes retain the approval queue.
+The first capability set is: contact search, calendar list, task list, message search, recent message reading, and sending a message as the signed-in user. Reads use the connector external-read policy. DingTalk sending is an explicit product exception: the capability is marked `requiresApproval: false`, so the allowlisted send command executes immediately and returns its result without creating an approval action. Each connection stores `allowDirectSend` in its encrypted connector configuration. It defaults on, including for existing records without the key. Turning it off routes the same send capability through the normal approval and Action Outbox path; the connector list advertises approval-required for that connection, and pending direct-send approvals are retained instead of being cancelled.
 
 Connector discovery exposes each DingTalk capability's JSON input schema so the model uses the exact argument names, including `content` for message text. At startup Barn cancels and denies pending approval-linked DingTalk send actions left by versions that predated direct execution. The adapter also accepts the legacy `text` argument from those old actions and normalizes it to `content`.
 
@@ -30,12 +32,12 @@ Connector discovery exposes each DingTalk capability's JSON input schema so the 
 
 **Store OAuth tokens in Barn's connector credential file.** Rejected because the component already provides OAuth refresh and OS-backed token storage; duplicating the token lifecycle would create two sources of truth.
 
-**Require approval for DingTalk sends.** Rejected for this connector because the user explicitly wants conversational DingTalk replies to send directly as the signed-in user. Direct execution remains limited to the fixed send capability; all other external writes continue through approval.
+**Always require approval for DingTalk sends.** Rejected as the only behavior because the user explicitly wants conversational DingTalk replies to send directly as the signed-in user. The connection-level opt-out keeps that default while letting a user require approval. Direct execution remains limited to the fixed send capability; all other external writes continue through approval.
 
 ## Consequences
 
 - The DingTalk card now represents an account connection, not a robot webhook.
-- Private user-identity reads and message sends use the connector discovery boundary; DingTalk sends execute directly by explicit product choice, while other connector writes retain approvals.
+- Private user-identity reads and message sends use the connector discovery boundary; DingTalk sends execute directly by default, can be switched to approval per connection, and other connector writes retain approvals.
 - Upgrades remove stale DingTalk approval prompts instead of asking the user to approve a capability that now sends directly.
 - Installation requires network access and approximately 20 MB of download space; the component is kept under Barn's user-data directory and can be repaired by reinstalling.
 - Authentication requires the organization to enable CLI access; the UI surfaces this as a sign-in failure rather than exposing implementation terminology.
