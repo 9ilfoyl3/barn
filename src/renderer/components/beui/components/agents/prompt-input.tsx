@@ -29,6 +29,7 @@ import {
 import { SPRING_LAYOUT, SPRING_SWAP } from "@/components/beui/lib/ease";
 import { cn } from "@/components/beui/lib/utils";
 import { promptTextSegments } from "@/composer-links";
+import { clipboardFiles } from "@/clipboard-files";
 
 export interface PromptModel {
   value: string;
@@ -84,6 +85,7 @@ export interface PromptInputProps extends Omit<
   disabled?: boolean;
   placeholder?: string;
   onInput?: React.FormEventHandler<HTMLDivElement>;
+  onPasteFiles?: (files: File[]) => void;
 }
 
 interface EditorSelection {
@@ -282,6 +284,7 @@ export function PromptInput({
   onKeyDown,
   onInput,
   onPaste,
+  onPasteFiles,
   onCompositionStart,
   onCompositionEnd,
   ...editorProps
@@ -522,6 +525,12 @@ export function PromptInput({
         onPaste={(event) => {
           onPaste?.(event);
           if (event.defaultPrevented) return;
+          const files = clipboardFiles(event.clipboardData);
+          if (files.length > 0) {
+            event.preventDefault();
+            onPasteFiles?.(files);
+            return;
+          }
           const text = event.clipboardData.getData("text/plain");
           if (!text) return;
           event.preventDefault();
