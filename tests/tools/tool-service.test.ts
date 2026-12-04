@@ -181,6 +181,9 @@ describe('ToolService', () => {
     const githubCreateIssue = definitions
       .find((definition) => definition.kind === 'github')
       ?.capabilities.find((capability) => capability.id === 'github.createIssue')
+    const githubAddCollaborator = definitions
+      .find((definition) => definition.kind === 'github')
+      ?.capabilities.find((capability) => capability.id === 'github.addCollaborator')
 
     expect(send).toMatchObject({
       requiresApproval: false,
@@ -206,6 +209,19 @@ describe('ToolService', () => {
         properties: {
           title: { type: 'string' },
           body: { type: 'string' },
+        },
+      },
+    })
+    expect(githubAddCollaborator).toMatchObject({
+      approval: {
+        title: 'Grant repository access',
+      },
+      inputSchema: {
+        additionalProperties: false,
+        required: ['owner', 'repo', 'username', 'permission'],
+        properties: {
+          username: { type: 'string' },
+          permission: { type: 'string', enum: ['pull', 'triage', 'push', 'maintain', 'admin'] },
         },
       },
     })
@@ -569,6 +585,34 @@ describe('ToolService', () => {
     expect(result).toMatchObject({ isError: true })
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'destructive' }))
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('does not ask before simple new-path shell setup in recommended mode', async () => {
+    const run = vi.fn(async ({ command }: { command: string }) => ({
+      command,
+      cwd: '.',
+      exitCode: 0,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      aborted: false,
+      sandbox: { backend: 'test', mode: 'workspace-write' },
+    }))
+    const request = vi.fn(() => approvalRequired())
+    const waitForDecision = vi.fn(async () => 'denied' as const)
+    const { service } = await createService({
+      getAccessMode: () => 'recommended',
+      getPermissions: () => ({ request, waitForDecision }),
+      shell: { run } as unknown as ShellService,
+    })
+
+    const mkdir = await service.execute('shell', { command: 'mkdir -p reports' })
+    const touch = await service.execute('shell', { command: 'touch reports/new.txt' })
+
+    expect(mkdir).not.toMatchObject({ isError: true })
+    expect(touch).not.toMatchObject({ isError: true })
+    expect(request).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it('writes new text files inside the managed workspace and creates parents', async () => {

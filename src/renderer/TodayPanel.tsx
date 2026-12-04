@@ -21,9 +21,13 @@ export interface RoutineFeedItem {
 
 export interface TodayPanelProps {
   routines: RoutineFeedItem[]
+  totalCount: number
+  hasMore: boolean
+  loadingMore: boolean
   userName: string
   onAcknowledgeRoutine: (routineId: string) => void
   onConnectSources: () => void
+  onLoadMore: () => void
   onOpenRoutine: (routineId: string) => void
   onRefresh: () => void
 }
@@ -35,9 +39,13 @@ const ROUTINE_ACKNOWLEDGE_DELAY_MS = animatedStatusIconDurationMs('checkCircle')
 
 export function TodayPanel({
   routines,
+  totalCount,
+  hasMore,
+  loadingMore,
   userName,
   onAcknowledgeRoutine,
   onConnectSources,
+  onLoadMore,
   onOpenRoutine,
   onRefresh,
 }: TodayPanelProps) {
@@ -86,6 +94,21 @@ export function TodayPanel({
     acknowledgementTimers.current.clear()
   }, [])
 
+  useEffect(() => {
+    if (!hasMore || loadingMore) return
+    const element = routineListRef.current
+    if (element !== null && element.scrollHeight <= element.clientHeight + 2) onLoadMore()
+  }, [hasMore, loadingMore, onLoadMore, orderedRoutines.length])
+
+  function handleRoutineScroll(): void {
+    updateScrollFades()
+    if (!hasMore || loadingMore) return
+    const element = routineListRef.current
+    if (element !== null && element.scrollHeight - element.scrollTop - element.clientHeight < 240) {
+      onLoadMore()
+    }
+  }
+
   function confirmRoutine(routineId: string): void {
     if (acknowledgementTimers.current.has(routineId)) return
     setConfirmingRoutineIds((current) => new Set(current).add(routineId))
@@ -108,7 +131,7 @@ export function TodayPanel({
       <header className="routines-header">
         <h1 id="today-routines-title">{greeting}</h1>
         <div className="routines-subheader">
-          <p>{t('secretary.routineCount', { count: orderedRoutines.length })}</p>
+          <p>{t('secretary.routineCount', { count: totalCount })}</p>
           <Button type="button" aria-label={t('secretary.refreshRoutines')} title={t('secretary.refreshRoutines')} onClick={onRefresh}>
             <RefreshCw size={15} aria-hidden="true" />
           </Button>
@@ -130,7 +153,7 @@ export function TodayPanel({
             <Button type="button" onClick={onConnectSources}>{t('secretary.connectApps')}</Button>
           </div>
         ) : (
-          <div className="routine-card-list" ref={routineListRef} onScroll={updateScrollFades}>
+          <div className="routine-card-list" ref={routineListRef} onScroll={handleRoutineScroll}>
             <PopList scrollRoot={routineListRef}>
               {orderedRoutines.map((routine, index) => {
                 const tone = routineCardTones[index % routineCardTones.length]
@@ -186,6 +209,10 @@ export function TodayPanel({
                 )
               })}
             </PopList>
+            {loadingMore && <div className="routine-list-footer">{t('secretary.loadingMoreRoutines')}</div>}
+            {!loadingMore && !hasMore && routines.length > 0 && (
+              <div className="routine-list-footer">{t('secretary.allRoutinesLoaded')}</div>
+            )}
           </div>
         )}
         {orderedRoutines.length > 0 && (

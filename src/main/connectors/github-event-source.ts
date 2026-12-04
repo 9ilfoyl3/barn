@@ -1,6 +1,7 @@
 import type { ConnectorIdentity, ConnectorInstance, ConnectorSourceConfig } from '../../shared/models'
 import type { CollectedConnectorEvent, ConnectorEventSource, ConnectorEventSourceContext } from './event-source'
 import {
+  displayTime,
   integer,
   mentionsInText,
   recordsFrom,
@@ -147,7 +148,7 @@ function githubEvent(
     mentionInfo.mentionsMe ? 'Mentions: you' : undefined,
     item.labels.length === 0 ? undefined : `Labels: ${item.labels.join(', ')}`,
     item.comments === undefined ? undefined : `Comments: ${item.comments}`,
-    `Updated: ${item.updatedAt}`,
+    `Updated: ${displayTime(item.updatedAt)}`,
   ].filter((line): line is string => line !== undefined).join('\n')
   return {
     provider: 'github',
