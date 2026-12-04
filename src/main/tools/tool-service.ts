@@ -31,6 +31,8 @@ import { extractDocumentText, MAX_DOCUMENT_TEXT_CHARS } from '../documents/docum
 import { renderPdfPages } from '../documents/document-pages'
 import { OfficeError } from '../office/office-errors'
 import { fileArtifactDetails } from '../artifacts/file-artifacts'
+import { diffTextLines, type WorkspaceDiffLine } from '../../shared/line-diff'
+import { readUndoSnapshot, type WorkspaceUndoStore } from './workspace-undo-store'
 import { assertOfficeFormat, type OfficeCliService, type OfficeFormat, type OfficeOperation } from '../office/officecli-service'
 import type { OfficeRenderer } from '../office/office-renderer'
 import {
@@ -267,6 +269,7 @@ export interface ToolServiceOptions {
   watches?: () => ConnectorSourceService | undefined
   skills?: SkillService
   sessions?: Pick<SessionStore, 'read'>
+  workspaceUndo?: WorkspaceUndoStore
 }
 
 export interface ToolExecutor {
@@ -506,7 +509,7 @@ export class ToolService {
       context.signal?.throwIfAborted()
       const args = input.parse(rawArgs)
       const workingRoot = context.workingDirectory === undefined
-        ? this.options.workspaceRoot
+        ? this.defaultRoots[0] ?? this.options.workspaceRoot
         : await realpath(context.workingDirectory)
       const roots = [...new Set([workingRoot, ...this.defaultRoots, ...this.accessRoots])]
       switch (toolName) {
@@ -622,12 +625,25 @@ export class ToolService {
         ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
       }, context.signal)
     }
+    const snapshot = existing ? await readUndoSnapshot(path) : { path, mode: 0o600 }
+    const changeId = this.options.workspaceUndo?.record(snapshot)
+    const before = snapshot.before !== undefined && isUtf8(snapshot.before) ? snapshot.before.toString('utf8') : ''
     const result = await writeWorkspaceFile(path, input.content)
+    if (changeId !== undefined) this.options.workspaceUndo?.markApplied(changeId, Buffer.from(input.content, 'utf8'))
+    const diff = diffTextLines(before, input.content)
     return {
       ...result,
       details: {
         ...(typeof result.details === 'object' && result.details !== null ? result.details : {}),
         artifact: fileArtifactDetails(path, existing ? 'updated' : 'created'),
+        changes: [{
+          path,
+          displayPath: displayPathFor(path, defaultRoot),
+          additions: diff.additions,
+          deletions: diff.deletions,
+          lines: diff.lines,
+          ...(changeId === undefined ? {} : { changeId }),
+        }],
       },
     }
   }
@@ -638,12 +654,33 @@ export class ToolService {
     defaultRoot: string,
   ): Promise<ToolExecutionResult> {
     const path = await this.safeExistingPath(input.path, roots, defaultRoot)
+    const snapshot = await readUndoSnapshot(path)
+    const changeId = this.options.workspaceUndo?.record(snapshot)
     const result = await editWorkspaceFile(path, input.edits)
+    if (changeId !== undefined) this.options.workspaceUndo?.markApplied(changeId, await readFile(path))
+    const lines: WorkspaceDiffLine[] = []
+    let additions = 0
+    let deletions = 0
+    for (const [index, edit] of input.edits.entries()) {
+      if (index > 0) lines.push({ text: '⋯', tone: 'context' })
+      const diff = diffTextLines(edit.oldText, edit.newText)
+      additions += diff.additions
+      deletions += diff.deletions
+      lines.push(...diff.lines)
+    }
     return {
       ...result,
       details: {
         ...(typeof result.details === 'object' && result.details !== null ? result.details : {}),
         artifact: fileArtifactDetails(path, 'updated'),
+        changes: [{
+          path,
+          displayPath: displayPathFor(path, defaultRoot),
+          additions,
+          deletions,
+          lines,
+          ...(changeId === undefined ? {} : { changeId }),
+        }],
       },
     }
   }
@@ -1225,6 +1262,13 @@ function imageMimeType(path: string): string | undefined {
     case '.gif': return 'image/gif'
     default: return undefined
   }
+}
+
+function displayPathFor(path: string, root: string): string {
+  const relativePath = relative(root, path)
+  return relativePath.length > 0 && !relativePath.startsWith('..') && !isAbsolute(relativePath)
+    ? relativePath
+    : path
 }
 
 function isMissingPath(error: unknown): boolean {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fileArtifactFromToolResult, parseFileArtifact } from '../../src/main/artifacts/file-artifacts'
-import { fileArtifactsForSession } from '../../src/main/tasks/task-keeper'
+import { fileArtifactsForSession, fileChangesForSession } from '../../src/main/tasks/task-keeper'
 
 const artifact = {
   type: 'file' as const,
@@ -33,5 +33,65 @@ describe('File artifact projection', () => {
       { ...artifact, action: 'created' },
       { ...artifact, path: '/Users/bobby/Documents/report.docx', format: 'docx', title: 'report.docx' },
     ])
+  })
+
+  it('aggregates line-level changes from worker tool results', () => {
+    const sessions = {
+      read: () => [
+        {
+          type: 'agent.message',
+          data: {
+            message: {
+              role: 'toolResult',
+              details: {
+                changes: [{
+                  path: '/workspace/notes.txt',
+                  displayPath: 'notes.txt',
+                  additions: 2,
+                  deletions: 1,
+                  changeId: 'undo-1',
+                  lines: [
+                    { text: 'old', tone: 'del' },
+                    { text: 'new', tone: 'add' },
+                  ],
+                }],
+              },
+            },
+          },
+        },
+        {
+          type: 'agent.message',
+          data: {
+            message: {
+              role: 'toolResult',
+              details: {
+                changes: [{
+                  path: '/workspace/notes.txt',
+                  displayPath: 'notes.txt',
+                  additions: 1,
+                  deletions: 0,
+                  changeId: 'undo-2',
+                  lines: [{ text: 'extra', tone: 'add' }],
+                }],
+              },
+            },
+          },
+        },
+      ],
+    }
+
+    expect(fileChangesForSession(sessions as never, 'session-1')).toEqual([{
+      path: '/workspace/notes.txt',
+      displayPath: 'notes.txt',
+      additions: 3,
+      deletions: 1,
+      changeIds: ['undo-1', 'undo-2'],
+      lines: [
+        { text: 'old', tone: 'del' },
+        { text: 'new', tone: 'add' },
+        { text: '⋯', tone: 'context' },
+        { text: 'extra', tone: 'add' },
+      ],
+    }])
   })
 })

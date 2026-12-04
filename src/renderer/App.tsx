@@ -43,6 +43,7 @@ import { BrowserPanel, type BrowserQuickAction } from './BrowserPanel'
 import { UtilityPanel, type UtilityTab, type UtilityTabType } from './UtilityPanel'
 import { ConversationParts, PendingThinking } from './ConversationParts'
 import { AssistantResult } from './AssistantResult'
+import { ChangedFilesCard } from './ChangedFilesCard'
 import { ConversationTaskCard } from './ConversationTaskCard'
 import { ConversationTaskDock } from './ConversationTaskDock'
 import { ConversationApprovalDock } from './ConversationApprovalDock'
@@ -1140,7 +1141,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       id: notification.id,
       title: notification.title,
       quote: notification.quote,
-      ...(notification.prompt === undefined ? {} : { prompt: notification.prompt }),
       sourceLabel: notification.sourceLabel,
       provider: notification.provider,
       deliveredAt: notification.createdAt,
@@ -1628,6 +1628,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                                   onRevealFile={(path) => void revealArtifact(path)}
                                   {...(task === undefined ? {} : { onOpenTask: () => openTask(task) })}
                                 />
+                              )}
+                              {message.fileChanges !== undefined && message.fileChanges.length > 0 && (
+                                <div className="task-result-changes">
+                                  <ChangedFilesCard files={message.fileChanges} />
+                                </div>
                               )}
                             </MessageBubble>
                           </article>

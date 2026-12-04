@@ -57,6 +57,7 @@ import type {
   SaveConnectorCredentialsInput,
   ConnectorCallInput,
   SkillBridge,
+  WorkspaceBridge,
   CreateSkillInput,
   UpdateSkillInput,
   SkillLiveEvent,
@@ -115,6 +116,10 @@ const terminal: TerminalBridge = {
 const artifacts: ArtifactBridge = {
   open: (path: string) => ipcRenderer.invoke('artifacts:open', path),
   reveal: (path: string) => ipcRenderer.invoke('artifacts:reveal', path),
+}
+
+const workspace: WorkspaceBridge = {
+  undoChanges: (changeIds: string[]) => ipcRenderer.invoke('workspace:undo-changes', changeIds),
 }
 
 const sessions: SessionBridge = {
@@ -323,6 +328,7 @@ const api: BarnBridge = {
   browser,
   terminal,
   artifacts,
+  workspace,
   sessions,
   threads,
   router,

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ToolService } from '../../src/main/tools/tool-service'
+import { WorkspaceUndoStore } from '../../src/main/tools/workspace-undo-store'
 import type { ShellService } from '../../src/main/sandbox/shell-service'
 import { AesGcmEventCipher } from '../../src/main/session/event-cipher'
 import { SessionStore } from '../../src/main/session/session-store'
@@ -23,6 +24,7 @@ interface ServiceOptions {
   }
   shell?: ShellService
   watches?: () => ConnectorSourceService
+  workspaceUndo?: WorkspaceUndoStore
 }
 
 async function createService(options: ServiceOptions = {}): Promise<{
@@ -45,6 +47,7 @@ async function createService(options: ServiceOptions = {}): Promise<{
       ...(options.getAccessMode === undefined ? {} : { getAccessMode: options.getAccessMode }),
       ...(options.getPermissions === undefined ? {} : { getPermissions: options.getPermissions }),
       ...(options.watches === undefined ? {} : { watches: options.watches }),
+      ...(options.workspaceUndo === undefined ? {} : { workspaceUndo: options.workspaceUndo }),
       shell: options.shell ?? ({ run: vi.fn() } as unknown as ShellService),
     }),
     workspace,
@@ -591,6 +594,37 @@ describe('ToolService', () => {
       .resolves.toMatchObject({ isError: true })
     await expect(service.execute('write_file', { path: '.env', content: 'TOKEN=no' }))
       .resolves.toMatchObject({ isError: true })
+  })
+
+  it('reports change statistics and an undo id for file edits', async () => {
+    const workspaceUndo = new WorkspaceUndoStore()
+    const { service, workspace } = await createService({ workspaceUndo })
+    const path = join(workspace, 'notes.txt')
+    await writeFile(path, 'title\nold one\nmiddle\nold two\n')
+
+    const result = await service.execute('edit_file', {
+      path: 'notes.txt',
+      edits: [
+        { oldText: 'old one', newText: 'new one\ncontinued' },
+        { oldText: 'old two', newText: 'new two' },
+      ],
+    })
+
+    expect(result).toMatchObject({
+      details: {
+        changes: [{
+          displayPath: 'notes.txt',
+          additions: 3,
+          deletions: 2,
+          changeId: expect.stringMatching(/^workspace-undo:/),
+        }],
+      },
+    })
+    const changeId = (result.details as { changes: Array<{ changeId: string }> }).changes[0]?.changeId
+    expect(changeId).toBeDefined()
+    const undo = await workspaceUndo.restore([changeId!])
+    expect(undo.failed).toEqual([])
+    expect(await readFile(path, 'utf8')).toBe('title\nold one\nmiddle\nold two\n')
   })
 
   it('applies multiple exact edits and preserves CRLF line endings', async () => {

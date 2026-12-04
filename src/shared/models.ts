@@ -1,3 +1,5 @@
+import type { WorkspaceDiffLine } from './line-diff'
+
 export type CustomProviderApi =
   | 'openai-completions'
   | 'openai-responses'
@@ -1207,6 +1209,7 @@ export type SessionLiveEvent =
       toolCallId: string
       toolName: string
       isError: boolean
+      details?: unknown
       actorRole?: 'router' | 'worker'
     }
   | {
@@ -1414,6 +1417,25 @@ export interface ArtifactBridge {
   reveal(path: string): Promise<void>
 }
 
+export interface VisibleFileChange {
+  path: string
+  displayPath: string
+  additions: number
+  deletions: number
+  lines: WorkspaceDiffLine[]
+  changeIds: string[]
+}
+
+export interface WorkspaceUndoResult {
+  restored: string[]
+  removed: string[]
+  failed: string[]
+}
+
+export interface WorkspaceBridge {
+  undoChanges(changeIds: string[]): Promise<WorkspaceUndoResult>
+}
+
 export interface BarnBridge {
   platform: NodeJS.Platform
   getCapabilities(): Promise<RuntimeCapabilities>
@@ -1423,6 +1445,7 @@ export interface BarnBridge {
   browser: BrowserBridge
   terminal: TerminalBridge
   artifacts: ArtifactBridge
+  workspace: WorkspaceBridge
   sessions: SessionBridge
   threads: ThreadBridge
   router: RouterBridge

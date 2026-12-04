@@ -1,6 +1,7 @@
 @import "./components/boardui/styles/globals.css";
 @import "../../styles/animations.css";
 @import "./components/beautiful-ui/original/beautiful-ui.css";
+@import "./changed-files.css";
 @import "../../styles/agents.css";
 
 /* Hallmark · page: Barn Desktop workspace · genre: modern-minimal · theme: barn-native · redesign: extend · scope: app · built: the project */
