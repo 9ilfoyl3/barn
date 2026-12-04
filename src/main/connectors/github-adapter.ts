@@ -70,8 +70,20 @@ const commentArgsSchema = issueArgsSchema.extend({
   body: z.string().trim().min(1).max(20_000),
 })
 
+const collaboratorArgsSchema = repositoryArgsSchema.extend({
+  username: z.string().trim().min(1).max(100),
+})
+
+const addCollaboratorArgsSchema = collaboratorArgsSchema.extend({
+  permission: z.enum(['pull', 'triage', 'push', 'maintain', 'admin']).default('push'),
+})
+
+const listRepositoryInvitationsArgsSchema = repositoryArgsSchema.extend({
+  ...paginationFields,
+})
+
 export interface GithubRequest {
-  method: 'GET' | 'POST'
+  method: 'GET' | 'POST' | 'PUT'
   path: string
   token: string
   body?: unknown
@@ -253,6 +265,47 @@ export class GithubConnectorAdapter implements ConnectorAdapter {
           createdAt: stringValue(comment.created_at, 'comment creation time'),
         }
       }
+      case 'github.getCollaboratorPermission': {
+        const input = collaboratorArgsSchema.parse(args)
+        const result = asRecord(await request(
+          'GET',
+          `${collaboratorPath(input)}/permission`,
+        ))
+        return collaboratorPermission(result, input.username)
+      }
+      case 'github.listRepositoryInvitations': {
+        const input = listRepositoryInvitationsArgsSchema.parse(args)
+        const perPage = pageSize(input)
+        const result = records(await request(
+          'GET',
+          `/repos/${repositoryPath(input)}/invitations?per_page=${perPage}&page=${input.page}`,
+        ))
+        return {
+          page: input.page,
+          perPage,
+          hasNextPage: result.length === perPage,
+          invitations: result.map(repositoryInvitation),
+        }
+      }
+      case 'github.addCollaborator': {
+        const input = addCollaboratorArgsSchema.parse(args)
+        const body = input.permission === 'push' ? undefined : { permission: input.permission }
+        const result = await request('PUT', collaboratorPath(input), body)
+        if (result === undefined) {
+          return {
+            username: input.username,
+            permission: input.permission,
+            pendingInvitation: false,
+            invitation: null,
+          }
+        }
+        return {
+          username: input.username,
+          permission: input.permission,
+          pendingInvitation: true,
+          invitation: repositoryInvitation(asRecord(result)),
+        }
+      }
       default:
         throw new Error(`Unknown GitHub capability: ${capability.id}`)
     }
@@ -307,6 +360,10 @@ function githubErrorMessage(response: Response, payload: unknown): string {
 
 function repositoryPath(input: { owner: string; repo: string }): string {
   return `${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}`
+}
+
+function collaboratorPath(input: { owner: string; repo: string; username: string }): string {
+  return `/repos/${repositoryPath(input)}/collaborators/${encodeURIComponent(input.username)}`
 }
 
 type GithubRequestFn = (method: GithubRequest['method'], path: string, body?: unknown) => Promise<unknown>
@@ -449,6 +506,25 @@ function pullRequestDetail(value: Record<string, unknown>) {
     additions: optionalNumber(value.additions),
     deletions: optionalNumber(value.deletions),
     changedFiles: optionalNumber(value.changed_files),
+  }
+}
+
+function collaboratorPermission(value: Record<string, unknown>, fallbackUsername: string) {
+  return {
+    username: userLogin(value.user) ?? fallbackUsername,
+    permission: stringValue(value.permission, 'collaborator permission'),
+    roleName: nullableString(value.role_name) ?? null,
+  }
+}
+
+function repositoryInvitation(value: Record<string, unknown>) {
+  return {
+    id: numberValue(value.id, 'repository invitation id'),
+    invitee: userLogin(value.invitee) ?? null,
+    inviter: userLogin(value.inviter) ?? null,
+    permission: nullableString(value.permissions) ?? null,
+    htmlUrl: nullableString(value.html_url) ?? null,
+    createdAt: nullableString(value.created_at) ?? null,
   }
 }
 

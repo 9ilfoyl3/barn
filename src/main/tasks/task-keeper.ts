@@ -20,6 +20,8 @@ import { assessTaskIntentCompletion } from '../intent/intent-contract'
 
 export interface TaskKeeperOptions {
   maxConcurrent?: number
+  /** Resume routine/background cards queued by a previous app process. */
+  resumeQueuedRoutineTasks?: boolean
   providerConcurrency?: Record<string, number>
   sessionIdleMs?: number
   memoryPressureRatio?: number
@@ -81,6 +83,7 @@ interface ActiveTask {
 /** Runs queued Tasks through AgentService and projects run outcomes back into durable Task state. */
 export class TaskKeeper {
   private readonly maxConcurrent: number
+  private readonly resumeQueuedRoutineTasks: boolean
   private readonly providerConcurrency: Record<string, number>
   private readonly sessionIdleMs: number
   private readonly memoryPressureRatio: number
@@ -113,6 +116,7 @@ export class TaskKeeper {
     private readonly threads?: Pick<ThreadService, 'appendMessage'>,
   ) {
     this.maxConcurrent = options.maxConcurrent === undefined ? Number.POSITIVE_INFINITY : Math.max(1, options.maxConcurrent)
+    this.resumeQueuedRoutineTasks = options.resumeQueuedRoutineTasks ?? true
     this.providerConcurrency = options.providerConcurrency ?? {}
     this.sessionIdleMs = Math.max(30_000, options.sessionIdleMs ?? 10 * 60_000)
     this.memoryPressureRatio = Math.min(0.45, Math.max(0.02, options.memoryPressureRatio ?? 0.12))
@@ -129,6 +133,7 @@ export class TaskKeeper {
   start(): void {
     if (this.started) return
     this.started = true
+    if (!this.resumeQueuedRoutineTasks) this.cancelQueuedRoutineTasks()
     this.disposers.push(
       this.tasks.onEvent((event) => {
         if (event.type !== 'task.updated') return
@@ -291,6 +296,23 @@ export class TaskKeeper {
       this.sessionSweepTimer = undefined
     }
     for (const dispose of this.disposers.splice(0)) dispose()
+  }
+
+  /**
+   * Routine cards are time-sensitive background observations. After a restart,
+   * replaying queued cards from the previous process makes the person watch old
+   * work arrive one-by-one; discard them and let fresh connector events create
+   * new work instead. Normal user Tasks keep their durable resume behavior.
+   */
+  private cancelQueuedRoutineTasks(): void {
+    for (const task of this.tasks.list()) {
+      if (task.presentation !== 'routine') continue
+      if (task.status !== 'queued' && task.status !== 'running') continue
+      this.tasks.updateStatus(task.id, {
+        status: 'cancelled',
+        detail: 'Skipped stale background work after restart.',
+      })
+    }
   }
 
   private schedule(): void {

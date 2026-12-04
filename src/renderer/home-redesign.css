@@ -640,12 +640,11 @@
   }
 }
 
-/* The conversation body and composer share one measure. The composer dock also
-   owns an opaque fade below the input so scrolled messages cannot show through
-   the pill's rounded corners or the strip underneath it. */
+/* The conversation body and every dock share the full available conversation
+   column. The small inset keeps controls clear of the pane edges at narrow
+   widths while allowing wide windows to use the whole column. */
 .workspace-body.secretary-home .conversation-view {
-  --conversation-width: min(820px, calc(100% - 48px));
-  --home-composer-width: min(798px, calc(100% - 70px));
+  --conversation-width: calc(100% - 48px);
 }
 
 .workspace-body.secretary-home .message-list {
@@ -653,7 +652,7 @@
 }
 
 .workspace-body.secretary-home .conversation-view .composer-dock {
-  width: var(--home-composer-width);
+  width: var(--conversation-width);
 }
 
 .workspace-body.secretary-home .conversation-view .composer-dock::before {
@@ -739,6 +738,13 @@
   overflow-y: auto;
   padding: 16px 2px 8px;
   scrollbar-gutter: stable;
+}
+
+.routine-list-footer {
+  padding: 12px 0 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: center;
 }
 
 .routine-card {

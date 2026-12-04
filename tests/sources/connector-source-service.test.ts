@@ -82,7 +82,10 @@ async function harness(settings: AutomationSettings = {
   mode: 'observe',
   maxPendingSuggestions: 20,
   suggestionCooldownMinutes: 0,
-}, semanticClassifier?: ConnectorSemanticClassifier): Promise<Harness> {
+}, semanticClassifier?: ConnectorSemanticClassifier, options: {
+  now?: () => Date
+  catchUpGapMs?: number
+} = {}): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'barn-connector-source-service-'))
   const sessions = new SessionStore(join(directory, 'sessions.db'), new AesGcmEventCipher(randomBytes(32)))
   await sessions.initialize()
@@ -91,6 +94,8 @@ async function harness(settings: AutomationSettings = {
   const service = new ConnectorSourceService(sessions.connectorSources, tasks, connector, {
     pollIntervalMs: 0,
     getAutomationSettings: () => settings,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.catchUpGapMs === undefined ? {} : { catchUpGapMs: options.catchUpGapMs }),
     ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
   })
   return { directory, sessions, tasks, service, connector }
@@ -475,6 +480,91 @@ describe('ConnectorSourceService', () => {
     }])
     expect(h.tasks.list()[0]?.prompt).toContain('Watch instruction: 看到上线审批相关消息时帮我拟一条回复。')
     expect(h.tasks.list()[0]?.prompt).toContain('approval-backed external-write path')
+    h.sessions.close()
+  })
+
+  it('loads missed DingTalk history after a restart without replaying it as routine work', async () => {
+    const baseline = Date.now()
+    let offsetMs = 0
+    const settings: AutomationSettings = {
+      mode: 'observe',
+      maxPendingSuggestions: 20,
+      suggestionCooldownMinutes: 0,
+    }
+    const h = await harness(settings, undefined, {
+      now: () => new Date(baseline + offsetMs),
+      catchUpGapMs: 30 * 60_000,
+    })
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', 'baseline', new Date(baseline - 60 * 60_000).toISOString())]
+    const source = h.service.create({
+      name: 'Restart catch-up',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        events: ['messages'],
+        pollSeconds: 180,
+      },
+    })
+    await h.service.pollNow()
+    expect(h.tasks.list()).toHaveLength(0)
+
+    offsetMs = 70 * 60_000
+    h.connector.messages = [
+      ...h.connector.messages,
+      dingtalkMessage('m2', 'old backlog one', new Date(baseline + 10 * 60_000).toISOString()),
+      dingtalkMessage('m3', 'old backlog two', new Date(baseline + 30 * 60_000).toISOString()),
+      dingtalkMessage('m4', 'new after reopen', new Date(baseline + 75 * 60_000).toISOString()),
+    ]
+    const restarted = new ConnectorSourceService(h.sessions.connectorSources, h.tasks, h.connector, {
+      pollIntervalMs: 0,
+      getAutomationSettings: () => settings,
+      now: () => new Date(baseline + offsetMs),
+      catchUpGapMs: 30 * 60_000,
+    })
+    restarted.start()
+
+    await vi.waitFor(() => expect(h.tasks.list()).toHaveLength(1))
+    expect(h.tasks.list()[0]?.title).toBe('Review DingTalk message: new after reopen')
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(4)
+    expect(h.sessions.connectorSources.state(source.id).catchUpBefore).toBeUndefined()
+    restarted.stop()
+    h.sessions.close()
+  })
+
+  it('does not mistake a normal slow-poll interval for a restart gap', async () => {
+    const baseline = Date.now()
+    let offsetMs = 0
+    const h = await harness(undefined, undefined, {
+      now: () => new Date(baseline + offsetMs),
+      catchUpGapMs: 10 * 60_000,
+    })
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', 'baseline', new Date(baseline - 60 * 60_000).toISOString())]
+    h.service.create({
+      name: 'Hourly watch',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        events: ['messages'],
+        pollSeconds: 3_600,
+      },
+    })
+    await h.service.pollNow()
+    expect(h.tasks.list()).toHaveLength(0)
+
+    offsetMs = 31 * 60_000
+    h.connector.messages = [
+      ...h.connector.messages,
+      dingtalkMessage('m2', 'normal hourly interval', new Date(baseline + 20 * 60_000).toISOString()),
+    ]
+    await h.service.pollNow()
+
+    expect(h.tasks.list()).toMatchObject([{ title: 'Review DingTalk message: normal hourly interval' }])
     h.sessions.close()
   })
 

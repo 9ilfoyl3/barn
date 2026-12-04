@@ -279,6 +279,116 @@ describe('GitHub connector', () => {
     }))
   })
 
+  it('reads a collaborator permission and role', async () => {
+    const { transport } = requestedTransport(() => ({
+      permission: 'write',
+      role_name: 'write',
+      user: { login: 'maya' },
+    }))
+    const adapter = new GithubConnectorAdapter(transport)
+
+    await expect(adapter.call({ connector, secrets }, capability('github.getCollaboratorPermission'), {
+      owner: 'acme',
+      repo: 'widgets',
+      username: 'maya',
+    })).resolves.toEqual({
+      username: 'maya',
+      permission: 'write',
+      roleName: 'write',
+    })
+  })
+
+  it('lists pending repository invitations', async () => {
+    const { requests, transport } = requestedTransport(() => [{
+      id: 501,
+      invitee: { login: 'maya' },
+      inviter: { login: 'octocat' },
+      permissions: 'write',
+      html_url: 'https://github.com/acme/widgets/invitations',
+      created_at: '2026-12-04T08:00:00Z',
+    }])
+    const adapter = new GithubConnectorAdapter(transport)
+
+    await expect(adapter.call({ connector, secrets }, capability('github.listRepositoryInvitations'), {
+      owner: 'acme',
+      repo: 'widgets',
+      perPage: 10,
+    })).resolves.toEqual({
+      page: 1,
+      perPage: 10,
+      hasNextPage: false,
+      invitations: [{
+        id: 501,
+        invitee: 'maya',
+        inviter: 'octocat',
+        permission: 'write',
+        htmlUrl: 'https://github.com/acme/widgets/invitations',
+        createdAt: '2026-12-04T08:00:00Z',
+      }],
+    })
+    expect(requests).toContainEqual(expect.objectContaining({
+      method: 'GET',
+      path: '/repos/acme/widgets/invitations?per_page=10&page=1',
+    }))
+  })
+
+  it('adds a collaborator and returns the pending invitation', async () => {
+    const { requests, transport } = requestedTransport(() => ({
+      id: 777,
+      invitee: { login: 'maya' },
+      inviter: { login: 'octocat' },
+      permissions: 'write',
+      html_url: 'https://github.com/acme/widgets/invitations',
+      created_at: '2026-12-04T08:10:00Z',
+    }))
+    const adapter = new GithubConnectorAdapter(transport)
+
+    await expect(adapter.call({ connector, secrets }, capability('github.addCollaborator'), {
+      owner: 'acme',
+      repo: 'widgets',
+      username: 'maya',
+      permission: 'push',
+    })).resolves.toEqual({
+      username: 'maya',
+      permission: 'push',
+      pendingInvitation: true,
+      invitation: {
+        id: 777,
+        invitee: 'maya',
+        inviter: 'octocat',
+        permission: 'write',
+        htmlUrl: 'https://github.com/acme/widgets/invitations',
+        createdAt: '2026-12-04T08:10:00Z',
+      },
+    })
+    expect(requests[0]).toEqual({
+      method: 'PUT',
+      path: '/repos/acme/widgets/collaborators/maya',
+      token: 'github_pat_test',
+    })
+  })
+
+  it('reports an existing collaborator update when GitHub returns no invitation body', async () => {
+    const { requests, transport } = requestedTransport(() => undefined)
+    const adapter = new GithubConnectorAdapter(transport)
+
+    await expect(adapter.call({ connector, secrets }, capability('github.addCollaborator'), {
+      owner: 'acme',
+      repo: 'widgets',
+      username: 'maya',
+      permission: 'push',
+    })).resolves.toEqual({
+      username: 'maya',
+      permission: 'push',
+      pendingInvitation: false,
+      invitation: null,
+    })
+    expect(requests).toContainEqual(expect.objectContaining({
+      method: 'PUT',
+      path: '/repos/acme/widgets/collaborators/maya',
+    }))
+  })
+
   it('turns authentication failures into a safe error', async () => {
     const fakeFetch = vi.fn(async () => new Response(JSON.stringify({ message: 'Bad credentials' }), {
       status: 401,

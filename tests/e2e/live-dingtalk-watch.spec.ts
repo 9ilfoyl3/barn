@@ -61,7 +61,7 @@ test('reads live DingTalk group messages with the configured connector and model
       await window.barn.connectorSources.listEvents(sourceId, 100)
     ).map((event) => event.id), watch!.id)
     const beforeEventIds = new Set(beforeEvents)
-    const beforeRoutines = await page.evaluate(() => window.barn.routines.list())
+    const beforeRoutines = await page.evaluate(async () => (await window.barn.routines.list()).items)
     const beforeRoutineIds = new Set(beforeRoutines.map((notification) => notification.id))
     const tasksBefore = await page.evaluate(async () => (await window.barn.tasks.list()).length)
     const routerRequestsBefore = await page.evaluate(async () => (await window.barn.router.getSnapshot()).requests.length)
@@ -70,7 +70,7 @@ test('reads live DingTalk group messages with the configured connector and model
       await page.evaluate(() => window.barn.connectorSources.pollNow())
       return page.evaluate(async ({ sourceId, eventIds, routineIds }) => {
         const events = await window.barn.connectorSources.listEvents(sourceId, 100)
-        const routines = await window.barn.routines.list()
+        const routines = (await window.barn.routines.list()).items
         return events.some((event) => !eventIds.includes(event.id))
           || routines.some((notification) => !routineIds.includes(notification.id))
       }, {
@@ -82,13 +82,13 @@ test('reads live DingTalk group messages with the configured connector and model
 
     await expect.poll(async () => page.evaluate(async (routineIds) => (
       await window.barn.routines.list()
-    ).some((notification) => !routineIds.includes(notification.id)), [...beforeRoutineIds]), {
+    ).items.some((notification) => !routineIds.includes(notification.id)), [...beforeRoutineIds]), {
       timeout: 180_000,
       intervals: [2_000, 5_000, 10_000],
     }).toBe(true)
     const routine = await page.evaluate(async (routineIds) => (
       await window.barn.routines.list()
-    ).find((notification) => !routineIds.includes(notification.id)), [...beforeRoutineIds])
+    ).items.find((notification) => !routineIds.includes(notification.id)), [...beforeRoutineIds])
     expect(routine).toMatchObject({ provider: 'dingtalk', sourceLabel: 'DingTalk' })
     expect(routine?.quote.trim().length).toBeGreaterThan(30)
     expect(routine?.prompt?.trim().length).toBeGreaterThan(20)

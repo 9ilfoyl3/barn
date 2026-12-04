@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { RoutineNotification, Task, TaskResultEnvelope } from '../../shared/models'
+import type { RoutineLiveEvent, RoutineNotification, RoutineNotificationCursor, RoutineNotificationPage, Task, TaskResultEnvelope } from '../../shared/models'
 import type { AesGcmEventCipher } from '../session/event-cipher'
 
 interface RoutineRow {
@@ -21,7 +21,7 @@ interface RoutineRow {
   acknowledged_at: string | null
 }
 
-export type RoutineNotificationEvent = { type: 'routine.created' | 'routine.dismissed'; notification: RoutineNotification }
+export type RoutineNotificationEvent = RoutineLiveEvent
 
 /** Durable routine projection of completed background work; never a Router message. */
 export class RoutineStore {
@@ -106,18 +106,35 @@ export class RoutineStore {
       at,
     )
     const notification = this.get(notificationId)
-    this.emit({ type: 'routine.created', notification })
+    this.emit({ type: 'routine.created', notification, total: this.activeCount() })
     return notification
   }
 
   list(limit = 50): RoutineNotification[] {
-    const rows = this.database.prepare(`
-      SELECT * FROM routine_notifications
-      WHERE acknowledged_at IS NULL
-      ORDER BY created_at DESC, id DESC
-      LIMIT ?
-    `).all(Math.max(1, Math.min(200, Math.trunc(limit)))) as unknown as RoutineRow[]
-    return rows.map((row) => this.toNotification(row))
+    return this.listPage({ limit }).items
+  }
+
+  listPage(input: { limit?: number | undefined; before?: RoutineNotificationCursor | undefined } = {}): RoutineNotificationPage {
+    const limit = Math.max(1, Math.min(200, Math.trunc(input.limit ?? 20)))
+    const before = input.before
+    const rows = before === undefined
+      ? this.database.prepare(`
+          SELECT * FROM routine_notifications
+          WHERE acknowledged_at IS NULL
+          ORDER BY created_at DESC, id DESC
+          LIMIT ?
+        `).all(limit) as unknown as RoutineRow[]
+      : this.database.prepare(`
+          SELECT * FROM routine_notifications
+          WHERE acknowledged_at IS NULL
+            AND (created_at < ? OR (created_at = ? AND id < ?))
+          ORDER BY created_at DESC, id DESC
+          LIMIT ?
+        `).all(before.createdAt, before.createdAt, before.id, limit) as unknown as RoutineRow[]
+    return {
+      items: rows.map((row) => this.toNotification(row)),
+      total: this.activeCount(),
+    }
   }
 
   get(id: string): RoutineNotification {
@@ -131,7 +148,7 @@ export class RoutineStore {
       UPDATE routine_notifications SET acknowledged_at = ? WHERE id = ?
     `).run(now.toISOString(), id)
     const notification = this.get(id)
-    this.emit({ type: 'routine.dismissed', notification })
+    this.emit({ type: 'routine.dismissed', notification, total: this.activeCount() })
     return notification
   }
 

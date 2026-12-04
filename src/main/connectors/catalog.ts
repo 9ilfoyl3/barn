@@ -55,6 +55,16 @@ const GITHUB_DIRECTION_PROPERTY = {
   default: 'desc',
 } as const
 
+const GITHUB_COLLABORATOR_PROPERTIES = {
+  username: { type: 'string', description: 'GitHub username of the collaborator.' },
+} as const
+
+const GITHUB_COLLABORATOR_PERMISSION_PROPERTY = {
+  type: 'string',
+  enum: ['pull', 'triage', 'push', 'maintain', 'admin'],
+  description: 'Repository role. GitHub API uses push for Write access.',
+} as const
+
 export const EMAIL_CONNECTOR: ConnectorDefinition = {
   kind: 'email',
   name: 'Email',
@@ -287,7 +297,7 @@ export const DINGTALK_CONNECTOR: ConnectorDefinition = {
 export const GITHUB_CONNECTOR: ConnectorDefinition = {
   kind: 'github',
   name: 'GitHub',
-  description: 'Search repositories, read issues and pull requests, and make approved updates through the GitHub REST API.',
+  description: 'Search repositories, read issues and pull requests, and make approved updates including collaborator invitations through the GitHub REST API.',
   icon: 'github',
   helpUrl: 'https://github.com/settings/personal-access-tokens/new',
   configFields: [],
@@ -457,6 +467,57 @@ export const GITHUB_CONNECTOR: ConnectorDefinition = {
           ...GITHUB_REPOSITORY_PROPERTIES,
           number: { type: 'integer', minimum: 1, description: 'Issue or pull request number.' },
           body: { type: 'string', description: 'Comment body.' },
+        },
+      },
+    },
+    {
+      id: 'github.getCollaboratorPermission',
+      name: 'Read collaborator permission',
+      description: 'Read a user’s effective permission and role for one repository.',
+      risk: 'read',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['owner', 'repo', 'username'],
+        properties: {
+          ...GITHUB_REPOSITORY_PROPERTIES,
+          ...GITHUB_COLLABORATOR_PROPERTIES,
+        },
+      },
+    },
+    {
+      id: 'github.listRepositoryInvitations',
+      name: 'List repository invitations',
+      description: 'List pending repository collaborator invitations.',
+      risk: 'read',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['owner', 'repo'],
+        properties: {
+          ...GITHUB_REPOSITORY_PROPERTIES,
+          ...GITHUB_PAGINATION_PROPERTIES,
+        },
+      },
+    },
+    {
+      id: 'github.addCollaborator',
+      name: 'Add repository collaborator',
+      description: 'Invite a GitHub user to a repository with the selected role. This grants repository access and requires approval.',
+      risk: 'external-write',
+      approval: {
+        title: 'Grant repository access',
+        summary: 'Review this GitHub invitation before it is sent.',
+        detailsTemplate: 'Repository: {owner}/{repo}\nUser: @{username}\nRole: {permission}\n\nWrite access is represented as “push” by the GitHub API. The invitation takes effect after the person accepts it.',
+      },
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['owner', 'repo', 'username', 'permission'],
+        properties: {
+          ...GITHUB_REPOSITORY_PROPERTIES,
+          ...GITHUB_COLLABORATOR_PROPERTIES,
+          permission: GITHUB_COLLABORATOR_PERMISSION_PROPERTY,
         },
       },
     },

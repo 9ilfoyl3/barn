@@ -14,7 +14,7 @@ import type { CollectedConnectorEvent, ConnectorEventSource } from '../connector
 import { latestOccurredAt, recordsFrom, text } from '../connectors/event-source-utils'
 import { parseGithubRepository } from '../connectors/github-event-source'
 import type { TaskService } from '../tasks/task-service'
-import type { ConnectorSourceStore } from './connector-source-store'
+import type { ConnectorSourceState, ConnectorSourceStore } from './connector-source-store'
 import type { ConnectorSemanticClassifier } from './connector-semantic-classifier'
 
 export interface ConnectorReadClient {
@@ -28,6 +28,8 @@ export interface ConnectorSourceServiceOptions {
   pollIntervalMs?: number
   maxEventsPerPoll?: number
   maxConcurrentSources?: number
+  /** Treat a source that has not reported for this long as resuming from a restart. */
+  catchUpGapMs?: number
   now?: () => Date
   getAutomationSettings?: () => AutomationSettings
   semanticClassifier?: ConnectorSemanticClassifier
@@ -62,6 +64,7 @@ export class ConnectorSourceService {
     pollIntervalMs: number
     maxEventsPerPoll: number
     maxConcurrentSources: number
+    catchUpGapMs: number
     now: () => Date
     getAutomationSettings?: () => AutomationSettings
     semanticClassifier?: ConnectorSemanticClassifier
@@ -81,6 +84,7 @@ export class ConnectorSourceService {
       pollIntervalMs: options.pollIntervalMs ?? 30_000,
       maxEventsPerPoll: options.maxEventsPerPoll ?? 50,
       maxConcurrentSources: options.maxConcurrentSources ?? 2,
+      catchUpGapMs: options.catchUpGapMs ?? 30 * 60_000,
       now: options.now ?? (() => new Date()),
       ...(options.getAutomationSettings === undefined ? {} : { getAutomationSettings: options.getAutomationSettings }),
       ...(options.semanticClassifier === undefined ? {} : { semanticClassifier: options.semanticClassifier }),
@@ -314,8 +318,8 @@ export class ConnectorSourceService {
 
   private async consume(source: ConnectorSource, collected: CollectedEvent[]): Promise<void> {
     const settings = this.options.getAutomationSettings?.() ?? DEFAULT_SETTINGS
-    const state = this.store.state(source.id)
     const now = this.options.now()
+    const state = this.withCatchUpBoundary(source, this.store.state(source.id), now)
     const mode = source.config.mode ?? settings.mode
 
     if (state.initialized !== true) {
@@ -340,7 +344,11 @@ export class ConnectorSourceService {
     let lastSuggestionAt = state.lastSuggestionAt === undefined ? 0 : Date.parse(state.lastSuggestionAt)
     let nextLastSuggestion = state.lastSuggestionAt
     const unseen = events.filter((event) => !this.store.hasEvent(source.id, event.eventKey))
-    const matchedEventKeys = await this.matchEvents(source, triggerPolicyFor(source.config), unseen)
+    const catchUpBefore = state.catchUpBefore
+    const candidates = catchUpBefore === undefined
+      ? unseen
+      : unseen.filter((event) => event.occurredAt >= catchUpBefore)
+    const matchedEventKeys = await this.matchEvents(source, triggerPolicyFor(source.config), candidates)
 
     for (const event of unseen) {
       const recorded = this.store.recordEvent(source.id, event)
@@ -387,12 +395,42 @@ export class ConnectorSourceService {
       }
     }
 
+    // Keep the restart boundary until the provider cursor has walked past it.
+    // Until then, missed events remain durable history but do not create work.
+    const reachedTo = cursor ?? lastEventAt
+    const caughtUp = catchUpBefore === undefined
+      || collected.length === 0
+      || (reachedTo !== undefined && reachedTo >= catchUpBefore)
     this.store.saveState(source.id, {
       initialized: true,
       ...(cursor === undefined ? {} : { cursor }),
       ...(nextLastSuggestion === undefined ? {} : { lastSuggestionAt: nextLastSuggestion }),
+      ...(catchUpBefore === undefined || caughtUp ? {} : { catchUpBefore }),
     })
     this.store.markChecked(source.id, lastEventAt)
+  }
+
+  /**
+   * If a source has been idle for longer than the restart gap, freeze a
+   * catch-up boundary for this pass. Older events stay in history but do not
+   * create routine work; the boundary clears once the cursor passes it.
+   */
+  private withCatchUpBoundary(
+    source: ConnectorSource,
+    state: ConnectorSourceState,
+    now: Date,
+  ): ConnectorSourceState {
+    if (state.initialized !== true || state.catchUpBefore !== undefined || source.lastCheckedAt === undefined) {
+      return state
+    }
+    const lastCheckedAt = Date.parse(source.lastCheckedAt)
+    const catchUpGapMs = Math.max(this.options.catchUpGapMs, source.config.pollSeconds * 2_000)
+    if (!Number.isFinite(lastCheckedAt) || now.getTime() - lastCheckedAt < catchUpGapMs) {
+      return state
+    }
+    const next = { ...state, catchUpBefore: now.toISOString() }
+    this.store.saveState(source.id, next)
+    return next
   }
 
   private async matchEvents(
