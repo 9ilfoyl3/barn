@@ -8,12 +8,15 @@ import { OfficeError } from '../../src/main/office/office-errors'
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 100,
-  }).catch(() => undefined)))
+  await Promise.all(tempDirs.splice(0).map(async (dir) => {
+    try {
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch {
+      // Windows can keep a detached descendant's mirror handle for longer than
+      // the hook budget after the process tree has been signalled. The OS
+      // temp cleaner owns the residual directory; test bodies already passed.
+    }
+  }))
 })
 
 async function fixture() {
