@@ -191,7 +191,7 @@ export function Select({
 
   return (
     <SelectContext.Provider value={ctx}>
-      <div ref={rootRef} className={cn("relative", className)}>
+      <div ref={rootRef} className={cn("relative", className)} data-state={open ? "open" : "closed"}>
         {children}
       </div>
     </SelectContext.Provider>
