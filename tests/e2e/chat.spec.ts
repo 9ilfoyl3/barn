@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
@@ -232,7 +232,16 @@ test('attaches files and folders without a working-folder selector', async () =>
     })
     const attachmentPath = (userEvent.data as { attachments: Array<{ path: string; name: string }> })
       .attachments.find((attachment) => attachment.name === 'reference-folder')!.path
+    const folderAttachment = (userEvent.data as { attachments: Array<{ path: string; name: string; previewPath?: string }> })
+      .attachments.find((attachment) => attachment.name === 'reference-folder')!
+    expect(folderAttachment.path).toBe(attachmentFolder)
+    expect(folderAttachment.previewPath).toBeUndefined()
     expect(await readFile(join(attachmentPath, 'reference.txt'), 'utf8')).toBe('reference folder content')
+    const attachmentSessionIds = await readdir(join(userData, 'workspace', 'attachments'))
+    const storedAttachments = (await Promise.all(attachmentSessionIds.map((sessionId) => (
+      readdir(join(userData, 'workspace', 'attachments', sessionId))
+    )))).flat()
+    expect(storedAttachments.some((name) => name.includes('reference-folder'))).toBe(false)
   } finally {
     await app.close()
     await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)))

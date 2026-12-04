@@ -1,42 +1,13 @@
-import { randomUUID } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
-import { cp, copyFile, mkdir, open, readFile, realpath, stat } from 'node:fs/promises'
-import { basename, extname, join, relative } from 'node:path'
+import { open, readFile, realpath, stat } from 'node:fs/promises'
+import { extname, relative } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import type { AgentService } from '../worker/agent-service'
-import { storedAttachmentFileName } from '../../shared/attachments'
-import type { AttachmentDescriptor } from '../../shared/models'
 import type { SessionStore } from './session-store'
 import { nativeCopy, nativeLocale, type NativeLocale } from '../platform/native-locale'
 import { documentPreview } from './attachment-preview'
-
-async function registerAttachmentPaths(
-  sourcePaths: readonly string[],
-  sessionId: string,
-  attachmentsRoot: string,
-): Promise<AttachmentDescriptor[]> {
-  const sessionDirectory = join(attachmentsRoot, sessionId)
-  await mkdir(sessionDirectory, { recursive: true, mode: 0o700 })
-  return Promise.all(sourcePaths.map(async (sourcePath) => {
-    const name = basename(sourcePath)
-    const destination = join(sessionDirectory, storedAttachmentFileName(randomUUID(), name))
-    const sourceInfo = await stat(sourcePath)
-    if (sourceInfo.isDirectory()) {
-      await cp(sourcePath, destination, { recursive: true, force: true, errorOnExist: false })
-      return { name, path: sourcePath, previewPath: destination, size: 0, kind: 'directory' as const }
-    }
-    await copyFile(sourcePath, destination)
-    const info = await stat(destination)
-    return {
-      name,
-      path: sourcePath,
-      previewPath: destination,
-      size: info.size,
-      kind: 'file' as const,
-    }
-  }))
-}
+import { registerAttachmentPaths } from './attachment-registration'
 
 export function registerSessionIpc(
   sessions: SessionStore,
