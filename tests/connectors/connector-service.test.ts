@@ -208,6 +208,64 @@ describe('ConnectorService', () => {
     h.sessions.close()
   })
 
+  it('queues a direct-send capability when the connection turns direct send off', async () => {
+    const h = await harness({
+      definition: DINGTALK_CONNECTOR,
+      config: { allowDirectSend: false },
+      credentials: {},
+      name: 'DingTalk',
+    })
+    const result = await h.service.call({
+      connectorId: h.connector.id,
+      capability: 'dingtalk.send',
+      arguments: { userId: 'user-1', content: 'Hello' },
+    }, { sessionId: 'session-1' })
+
+    expect(result).toMatchObject({ kind: 'action', status: 'pending_approval' })
+    expect(h.enqueued).toHaveLength(1)
+    expect(h.enqueued[0]).toMatchObject({
+      kind: 'connector.effect',
+      payload: expect.objectContaining({ connectorId: h.connector.id, capability: 'dingtalk.send' }),
+    })
+    expect(h.adapter.call).not.toHaveBeenCalled()
+    expect((await h.service.list())[0]?.capabilities.find((capability) => capability.id === 'dingtalk.send')?.requiresApproval)
+      .toBe(true)
+    h.sessions.close()
+  })
+
+  it('keeps queued direct-send approvals when direct send is turned off', async () => {
+    const h = await harness({
+      definition: DINGTALK_CONNECTOR,
+      config: {},
+      credentials: {},
+      name: 'DingTalk',
+    })
+    h.listedActions.push({
+      id: 'pending-send',
+      kind: 'connector.effect',
+      idempotencyKey: 'pending-key',
+      title: 'Send message',
+      summary: 'DingTalk: Send message',
+      status: 'pending_approval',
+      approvalId: 'approval-2',
+      payload: {
+        connectorId: h.connector.id,
+        capability: 'dingtalk.send',
+        arguments: { userId: 'user-1', content: 'Hello' },
+      },
+      attempts: 0,
+      maxAttempts: 5,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    await h.service.update(h.connector.id, { config: { allowDirectSend: false } })
+
+    expect(h.listedActions[0]).toMatchObject({ status: 'pending_approval' })
+    expect(h.resolvedApprovals).toEqual([])
+    h.sessions.close()
+  })
+
   it('cancels approvals queued before a connector became direct-write', async () => {
     const h = await harness({
       definition: DINGTALK_CONNECTOR,

@@ -1,28 +1,36 @@
-import { createHash } from 'node:crypto'
 import type {
   AutomationSettings,
   ConnectorCallInput,
   ConnectorCallResult,
+  ConnectorIdentity,
   ConnectorInstance,
+  ConnectorSemanticFilter,
   ConnectorSource,
   ConnectorSourceConfig,
   ConnectorSourceEvent,
-  ConnectorSourceEventKind,
+  ConnectorTriggerPolicy,
 } from '../../shared/models'
+import type { CollectedConnectorEvent, ConnectorEventSource } from '../connectors/event-source'
+import { latestOccurredAt, recordsFrom, text } from '../connectors/event-source-utils'
+import { parseGithubRepository } from '../connectors/github-event-source'
 import type { TaskService } from '../tasks/task-service'
-import { ROUTINE_CARD_INSTRUCTION } from '../tasks/routine-card'
-import type { ConnectorSourceEventInput, ConnectorSourceStore } from './connector-source-store'
+import type { ConnectorSourceStore } from './connector-source-store'
+import type { ConnectorSemanticClassifier } from './connector-semantic-classifier'
 
 export interface ConnectorReadClient {
   list(): Promise<ConnectorInstance[]>
   callRead(input: ConnectorCallInput): Promise<ConnectorCallResult>
+  identity?(connectorId: string): Promise<ConnectorIdentity | undefined>
+  eventSource(kind: string): ConnectorEventSource | undefined
 }
 
 export interface ConnectorSourceServiceOptions {
   pollIntervalMs?: number
   maxEventsPerPoll?: number
+  maxConcurrentSources?: number
   now?: () => Date
   getAutomationSettings?: () => AutomationSettings
+  semanticClassifier?: ConnectorSemanticClassifier
 }
 
 export interface ConnectorWatchRequest {
@@ -31,41 +39,13 @@ export interface ConnectorWatchRequest {
   target: string
   actors: string[]
   keywords: string[]
+  mentionMe?: boolean
+  semantic?: ConnectorSemanticFilter
   purpose: 'analysis' | 'reply'
   instruction: string
 }
 
-interface CollectedEvent extends ConnectorSourceEventInput {
-  taskTitle: string
-  taskPrompt: string
-}
-
-interface GithubItem {
-  number: number
-  title: string
-  state: string
-  author?: string
-  labels: string[]
-  comments?: number
-  htmlUrl: string
-  createdAt: string
-  updatedAt: string
-}
-
-interface DingtalkMessage {
-  id: string
-  text: string
-  sender?: string
-  occurredAt: string
-}
-
-interface DingtalkTodo {
-  id: string
-  title: string
-  dueAt?: string
-  status: string
-  occurredAt: string
-}
+type CollectedEvent = CollectedConnectorEvent
 
 const DEFAULT_SETTINGS: AutomationSettings = {
   mode: 'observe',
@@ -78,8 +58,15 @@ const DEFAULT_SETTINGS: AutomationSettings = {
  * intentionally read-only; proposals and queued tasks are the only outputs.
  */
 export class ConnectorSourceService {
-  private readonly options: Required<Omit<ConnectorSourceServiceOptions, 'getAutomationSettings'>>
-    & Pick<ConnectorSourceServiceOptions, 'getAutomationSettings'>
+  private readonly options: {
+    pollIntervalMs: number
+    maxEventsPerPoll: number
+    maxConcurrentSources: number
+    now: () => Date
+    getAutomationSettings?: () => AutomationSettings
+    semanticClassifier?: ConnectorSemanticClassifier
+  }
+  private readonly connectorIdentities = new Map<string, ConnectorIdentity | undefined>()
   private timer: NodeJS.Timeout | undefined
   private running = false
   private started = false
@@ -93,8 +80,10 @@ export class ConnectorSourceService {
     this.options = {
       pollIntervalMs: options.pollIntervalMs ?? 30_000,
       maxEventsPerPoll: options.maxEventsPerPoll ?? 50,
+      maxConcurrentSources: options.maxConcurrentSources ?? 2,
       now: options.now ?? (() => new Date()),
       ...(options.getAutomationSettings === undefined ? {} : { getAutomationSettings: options.getAutomationSettings }),
+      ...(options.semanticClassifier === undefined ? {} : { semanticClassifier: options.semanticClassifier }),
     }
   }
 
@@ -166,6 +155,7 @@ export class ConnectorSourceService {
           origin: 'github-default',
           purpose: 'analysis',
           mode: 'active',
+          trigger: { actors: [], keywords: [], mentionMe: false },
           instruction: 'Watch issues and pull requests across the connected GitHub user’s repositories. Tell me when something needs my attention.',
         },
       })
@@ -178,10 +168,17 @@ export class ConnectorSourceService {
   async createWatch(input: ConnectorWatchRequest): Promise<ConnectorSource> {
     const connectors = await this.connectors.list()
     const connector = this.resolveConnector(connectors, input)
+    const trigger: ConnectorTriggerPolicy = {
+      actors: input.actors,
+      keywords: input.keywords,
+      mentionMe: input.mentionMe === true,
+      ...(input.semantic === undefined ? {} : { semantic: input.semantic }),
+    }
+    const hasTriggerSignals = trigger.keywords.length > 0 || trigger.mentionMe || trigger.semantic !== undefined
     if (input.provider === 'github') {
       const target = input.target.trim()
       if (target.length === 0 || /^(my|all)\s+(repos|repositories)$/iu.test(target) || /^(我的|全部)仓库$/u.test(target)) {
-        if (input.purpose === 'analysis' && input.actors.length === 0) {
+        if (input.purpose === 'analysis' && !hasTriggerSignals) {
           const defaults = await this.ensureGithubDefaults(connectors)
           const existing = this.store.list().find((source) => source.config.kind === 'github'
             && source.config.connectorId === connector.id
@@ -197,6 +194,7 @@ export class ConnectorSourceService {
             connectorId: connector.id,
             scope: 'bound-user',
             ...(input.actors.length === 0 ? {} : { actors: input.actors }),
+            trigger,
             events: ['issues', 'pullRequests'],
             pollSeconds: 120,
             origin: 'router',
@@ -219,6 +217,7 @@ export class ConnectorSourceService {
           owner: repository.owner,
           repo: repository.repo,
           ...(input.actors.length === 0 ? {} : { actors: input.actors }),
+          trigger,
           events: ['issues', 'pullRequests'],
           pollSeconds: 120,
           origin: 'router',
@@ -240,6 +239,7 @@ export class ConnectorSourceService {
         ...target,
         targetLabel: input.target.trim(),
         keywords: input.keywords,
+        trigger,
         events: ['messages'],
         pollSeconds: 180,
         origin: 'router',
@@ -284,50 +284,68 @@ export class ConnectorSourceService {
       this.pruneMissingGithubDefaults(connectors)
       await this.ensureGithubDefaults(connectors).catch(() => [])
       const now = this.options.now()
-      for (const source of this.store.list()) {
-        if (!source.enabled) continue
-        if (!force && source.lastCheckedAt !== undefined
-          && now.getTime() - Date.parse(source.lastCheckedAt) < source.config.pollSeconds * 1_000) continue
+      const due = this.store.list().filter((source) => {
+        if (!source.enabled) return false
+        return force || source.lastCheckedAt === undefined
+          || now.getTime() - Date.parse(source.lastCheckedAt) >= source.config.pollSeconds * 1_000
+      })
+      await runBounded(due, this.options.maxConcurrentSources, async (source) => {
         try {
           const connector = connectors.find((item) => item.id === source.config.connectorId)
           if (connector === undefined) throw new Error('The connected app for this source was removed')
           if (connector.kind !== source.config.kind) throw new Error('The source and connector types do not match')
-          if (connector.status !== 'ready') throw new Error(`Connector is not ready: ${connector.status}`)
+          // A previous call's error is health, not configuration. Retry it on
+          // the source's normal cadence so a transient provider failure cannot
+          // stop every watch for this connector until someone tests it by hand.
+          if (connector.status === 'disabled' || connector.status === 'needs_setup') {
+            throw new Error(`Connector is not ready: ${connector.status}`)
+          }
           const events = await this.collect(source, connector)
-          this.consume(source, events)
+          await this.consume(source, events)
           this.store.saveError(source.id, undefined)
         } catch (error) {
           this.store.saveError(source.id, errorMessage(error))
         }
-      }
+      })
     } finally {
       this.running = false
     }
   }
 
-  private consume(source: ConnectorSource, collected: CollectedEvent[]): void {
+  private async consume(source: ConnectorSource, collected: CollectedEvent[]): Promise<void> {
     const settings = this.options.getAutomationSettings?.() ?? DEFAULT_SETTINGS
     const state = this.store.state(source.id)
     const now = this.options.now()
-    const events = collected.slice(0, this.options.maxEventsPerPoll)
     const mode = source.config.mode ?? settings.mode
-    const lastEventAt = events.map((event) => event.occurredAt).toSorted().at(-1)
-    const cursor = nextCursor(source.config, events, state.cursor)
 
     if (state.initialized !== true) {
-      for (const event of events) this.store.recordEvent(source.id, event)
+      // A first pass is a baseline, never work. Keep the most recent bounded
+      // sample for display and set the cursor from the whole read so events
+      // beyond the sample cannot surface as new work on the next pass.
+      const baselineEvents = sortEvents(collected, 'desc').slice(0, this.options.maxEventsPerPoll)
+      const cursor = this.cursorFor(source, collected, state.cursor)
+      for (const event of baselineEvents) this.store.recordEvent(source.id, event)
       this.store.saveState(source.id, { initialized: true, ...(cursor === undefined ? {} : { cursor }), ...(state.lastSuggestionAt === undefined ? {} : { lastSuggestionAt: state.lastSuggestionAt }) })
-      this.store.markChecked(source.id, lastEventAt)
+      this.store.markChecked(source.id, latestOccurredAt(collected))
       return
     }
 
+    // Work through a backlog oldest-first. A provider can return more than one
+    // bounded batch, and the cursor must never jump over the events left for
+    // the next pass.
+    const events = sortEvents(collected, 'asc').slice(0, this.options.maxEventsPerPoll)
+    const lastEventAt = latestOccurredAt(events)
+    const cursor = this.cursorFor(source, events, state.cursor)
     let pendingSuggestions = this.tasks.list().filter((task) => task.status === 'proposed').length
     let lastSuggestionAt = state.lastSuggestionAt === undefined ? 0 : Date.parse(state.lastSuggestionAt)
     let nextLastSuggestion = state.lastSuggestionAt
+    const unseen = events.filter((event) => !this.store.hasEvent(source.id, event.eventKey))
+    const matchedEventKeys = await this.matchEvents(source, triggerPolicyFor(source.config), unseen)
 
-    for (const event of events) {
+    for (const event of unseen) {
       const recorded = this.store.recordEvent(source.id, event)
       if (!recorded.created) continue
+      if (!matchedEventKeys.has(event.eventKey)) continue
 
       const existing = this.store.openTaskForMatter(event.matterKey)
       if (existing !== undefined) {
@@ -375,6 +393,57 @@ export class ConnectorSourceService {
       ...(nextLastSuggestion === undefined ? {} : { lastSuggestionAt: nextLastSuggestion }),
     })
     this.store.markChecked(source.id, lastEventAt)
+  }
+
+  private async matchEvents(
+    source: ConnectorSource,
+    trigger: ConnectorTriggerPolicy,
+    events: CollectedEvent[],
+  ): Promise<Set<string>> {
+    const matched = new Set<string>()
+    const actors = new Set(trigger.actors.map((actor) => actor.toLocaleLowerCase()))
+    const keywords = trigger.keywords.map((keyword) => keyword.toLocaleLowerCase())
+    const semanticCandidates: CollectedEvent[] = []
+
+    for (const event of events) {
+      if (actors.size > 0 && (event.actor === undefined || !actors.has(event.actor.toLocaleLowerCase()))) continue
+      const searchable = `${event.title}\n${event.text}\n${event.summary}`.toLocaleLowerCase()
+      if (keywords.some((keyword) => searchable.includes(keyword))) {
+        matched.add(event.eventKey)
+        continue
+      }
+      if (trigger.mentionMe && event.mentionsMe) {
+        matched.add(event.eventKey)
+        continue
+      }
+      if (trigger.semantic !== undefined) {
+        semanticCandidates.push(event)
+        continue
+      }
+      if (keywords.length === 0 && !trigger.mentionMe) matched.add(event.eventKey)
+    }
+
+    if (semanticCandidates.length === 0) return matched
+    const classifier = this.options.semanticClassifier
+    if (classifier === undefined) throw new Error('Semantic connector triggers are unavailable')
+    const semantic = trigger.semantic!
+    const decisions = await classifier.classify({
+      query: semantic.query,
+      instruction: source.config.instruction ?? 'Tell me when this event is relevant.',
+      events: semanticCandidates.map((event) => ({
+        id: event.eventKey,
+        provider: event.provider,
+        title: event.title,
+        text: event.text,
+        summary: event.summary,
+        ...(event.actor === undefined ? {} : { actor: event.actor }),
+        mentionsMe: event.mentionsMe,
+      })),
+    })
+    for (const decision of decisions) {
+      if (decision.matches && decision.confidence >= semantic.minConfidence) matched.add(decision.id)
+    }
+    return matched
   }
 
   private pruneMissingGithubDefaults(connectors: ConnectorInstance[]): void {
@@ -438,101 +507,22 @@ export class ConnectorSourceService {
   }
 
   private async collect(source: ConnectorSource, connector: ConnectorInstance): Promise<CollectedEvent[]> {
-    if (source.config.kind === 'github') return this.collectGithub(source, connector, source.config)
-    return this.collectDingtalk(source, connector, source.config)
-  }
-
-  private async collectGithub(
-    source: ConnectorSource,
-    connector: ConnectorInstance,
-    config: Extract<ConnectorSourceConfig, { kind: 'github' }>,
-  ): Promise<CollectedEvent[]> {
-    const repositories = config.scope === 'bound-user'
-      ? await this.boundUserRepositories(connector)
-      : [{ owner: config.owner!, repo: config.repo! }]
-    const events: CollectedEvent[] = []
-    const actors = new Set((config.actors ?? []).map((actor) => actor.toLocaleLowerCase()))
-    for (const repository of repositories.slice(0, 20)) {
-      const repoConfig = { ...config, owner: repository.owner, repo: repository.repo }
-      if (config.events.includes('issues')) {
-        const value = await this.read(connector, 'github.listIssues', {
-          owner: repository.owner,
-          repo: repository.repo,
-          state: 'open',
-          perPage: 30,
-        })
-        for (const item of recordsFrom(value, ['issues'])) {
-          const issue = githubItem(item)
-          if (issue === undefined || !matchesActors(issue, actors)) continue
-          events.push(githubEvent(source, connector, repoConfig, issue, false))
-        }
-      }
-      if (config.events.includes('pullRequests')) {
-        const value = await this.read(connector, 'github.listPullRequests', {
-          owner: repository.owner,
-          repo: repository.repo,
-          state: 'open',
-          perPage: 30,
-        })
-        for (const item of recordsFrom(value, ['pullRequests'])) {
-          const pull = githubItem(item)
-          if (pull === undefined || !matchesActors(pull, actors)) continue
-          events.push(githubEvent(source, connector, repoConfig, pull, true))
-        }
-      }
-    }
-    return events
-  }
-
-  private async boundUserRepositories(connector: ConnectorInstance): Promise<Array<{ owner: string; repo: string }>> {
-    const value = await this.read(connector, 'github.listRepositories', {
-      perPage: 50,
-      includeLanguages: false,
-    })
-    return recordsFrom(value, ['repositories']).flatMap((item) => {
-      const fullName = text(item.fullName ?? item.full_name)
-      if (fullName !== undefined) {
-        const parsed = parseGithubRepository(fullName)
-        if (parsed !== undefined) return [parsed]
-      }
-      const owner = text(item.owner)
-      const repo = text(item.name)
-      return owner === undefined || repo === undefined ? [] : [{ owner, repo }]
+    const eventSource = this.connectors.eventSource(source.config.kind)
+    if (eventSource === undefined) throw new Error(`No connector event source is available for ${source.config.kind}`)
+    const cursor = this.store.state(source.id).cursor
+    return eventSource.collect({
+      source,
+      connector,
+      ...(cursor === undefined ? {} : { cursor }),
+      read: (capability, args) => this.read(connector, capability, args),
+      identity: () => this.identityFor(connector),
     })
   }
 
-  private async collectDingtalk(
-    source: ConnectorSource,
-    connector: ConnectorInstance,
-    config: Extract<ConnectorSourceConfig, { kind: 'dingtalk' }>,
-  ): Promise<CollectedEvent[]> {
-    const events: CollectedEvent[] = []
-    const target = config.conversationId === undefined ? { userId: config.userId! } : { conversationId: config.conversationId }
-    if (config.events.includes('messages')) {
-      const cursor = this.store.state(source.id).cursor
-      const args = {
-        ...target,
-        direction: cursor === undefined ? 'older' : 'newer',
-        limit: 50,
-        ...(cursor === undefined ? {} : { time: cursor }),
-      }
-      const value = await this.read(connector, 'dingtalk.messageList', args)
-      for (const item of recordsFrom(value, ['messages', 'items'])) {
-        const message = dingtalkMessage(item)
-        if (message === undefined) continue
-        if (config.keywords.length > 0 && !config.keywords.some((keyword) => message.text.toLocaleLowerCase().includes(keyword.toLocaleLowerCase()))) continue
-        events.push(dingtalkMessageEvent(connector, config, message, target))
-      }
-    }
-    if (config.events.includes('todos')) {
-      const value = await this.read(connector, 'dingtalk.todoList', { page: 1, size: 50 })
-      for (const item of recordsFrom(value, ['tasks', 'items'])) {
-        const todo = dingtalkTodo(item)
-        if (todo === undefined) continue
-        events.push(dingtalkTodoEvent(connector, config, todo))
-      }
-    }
-    return events
+  private cursorFor(source: ConnectorSource, events: readonly CollectedEvent[], previous: string | undefined): string | undefined {
+    const eventSource = this.connectors.eventSource(source.config.kind)
+    if (eventSource === undefined) throw new Error(`No connector event source is available for ${source.config.kind}`)
+    return eventSource.cursorFor(events, previous)
   }
 
   private async read(connector: ConnectorInstance, capability: string, args: Record<string, unknown>): Promise<unknown> {
@@ -540,109 +530,16 @@ export class ConnectorSourceService {
     if (result.kind !== 'result') throw new Error(result.message)
     return result.value
   }
-}
 
-function githubEvent(
-  source: ConnectorSource,
-  connector: ConnectorInstance,
-  config: Extract<ConnectorSourceConfig, { kind: 'github' }>,
-  item: GithubItem,
-  pullRequest: boolean,
-): CollectedEvent {
-  const label = pullRequest ? 'pull request' : 'issue'
-  const repository = `${config.owner}/${config.repo}`
-  const eventKind: ConnectorSourceEventKind = pullRequest ? 'github_pull_request' : 'github_issue'
-  const matterKey = `github:${repository}:${pullRequest ? 'pull' : 'issue'}:${item.number}`
-  const summary = [
-    `${repository} · ${label} #${item.number}`,
-    `State: ${item.state}`,
-    `Author: ${item.author ?? 'unknown'}`,
-    item.labels.length === 0 ? undefined : `Labels: ${item.labels.join(', ')}`,
-    item.comments === undefined ? undefined : `Comments: ${item.comments}`,
-    `Updated: ${item.updatedAt}`,
-  ].filter((line): line is string => line !== undefined).join('\n')
-  return {
-    eventKey: `${repository}:${eventKind}:${item.number}:${item.updatedAt}:${item.state}`,
-    matterKey,
-    kind: eventKind,
-    title: `${repository} ${label} #${item.number}: ${item.title}`,
-    summary,
-    url: item.htmlUrl,
-    occurredAt: item.updatedAt || item.createdAt || new Date().toISOString(),
-    taskTitle: `Review GitHub ${repository} ${label} #${item.number}: ${truncate(item.title, 120)}`,
-    taskPrompt: watchTaskPrompt(connector.name, summary, config, item.htmlUrl),
+  private async identityFor(connector: ConnectorInstance): Promise<ConnectorIdentity | undefined> {
+    if (this.connectorIdentities.has(connector.id)) return this.connectorIdentities.get(connector.id)
+    if (this.connectors.identity === undefined) {
+      throw new Error('This connector cannot resolve the connected account identity for mention matching')
+    }
+    const identity = await this.connectors.identity(connector.id)
+    this.connectorIdentities.set(connector.id, identity)
+    return identity
   }
-}
-
-function dingtalkMessageEvent(
-  connector: ConnectorInstance,
-  config: Extract<ConnectorSourceConfig, { kind: 'dingtalk' }>,
-  message: DingtalkMessage,
-  target: Record<string, string>,
-): CollectedEvent {
-  const targetKey = config.conversationId ?? config.userId ?? 'unknown'
-  const summary = [
-    `DingTalk · ${connector.name}`,
-    message.sender === undefined ? undefined : `From: ${message.sender}`,
-    `At: ${message.occurredAt}`,
-    '',
-    message.text,
-  ].filter((line): line is string => line !== undefined).join('\n')
-  return {
-    eventKey: `dingtalk-message:${targetKey}:${message.id}`,
-    matterKey: `dingtalk:${targetKey}:message:${message.id}`,
-    kind: 'dingtalk_message',
-    title: `DingTalk message${message.sender === undefined ? '' : ` from ${message.sender}`}: ${truncate(message.text, 120)}`,
-    summary,
-    occurredAt: message.occurredAt,
-    taskTitle: `Review DingTalk message: ${truncate(message.text, 120)}`,
-    taskPrompt: watchTaskPrompt(connector.name, `${summary}\n\nTarget: ${JSON.stringify(target)}`, config),
-  }
-}
-
-function dingtalkTodoEvent(
-  connector: ConnectorInstance,
-  config: Extract<ConnectorSourceConfig, { kind: 'dingtalk' }>,
-  todo: DingtalkTodo,
-): CollectedEvent {
-  const summary = [
-    `DingTalk todo · ${connector.name}`,
-    `Status: ${todo.status}`,
-    todo.dueAt === undefined ? undefined : `Due: ${todo.dueAt}`,
-    `Updated: ${todo.occurredAt}`,
-  ].filter((line): line is string => line !== undefined).join('\n')
-  return {
-    eventKey: `dingtalk-todo:${todo.id}:${todo.status}:${todo.dueAt ?? ''}`,
-    matterKey: `dingtalk:todo:${todo.id}`,
-    kind: 'dingtalk_todo',
-    title: `DingTalk todo: ${truncate(todo.title, 140)}`,
-    summary,
-    occurredAt: todo.occurredAt,
-    taskTitle: `Review DingTalk todo: ${truncate(todo.title, 120)}`,
-    taskPrompt: watchTaskPrompt(connector.name, `${summary}\n${todo.title}`, config),
-  }
-}
-
-function watchTaskPrompt(
-  connectorName: string,
-  evidence: string,
-  config: Extract<ConnectorSourceConfig, { kind: 'github' | 'dingtalk' }>,
-  url?: string,
-): string {
-  const purpose = config.purpose ?? 'analysis'
-  const instruction = config.instruction?.trim() || 'Tell me when this needs my attention.'
-  return [
-    `A configured watch on ${connectorName} matched this item.`,
-    '',
-    evidence,
-    ...(url === undefined ? [] : ['', `URL: ${url}`]),
-    '',
-    `Watch instruction: ${instruction}`,
-    purpose === 'reply'
-      ? 'If action is needed, prepare the reply and use the approval-backed external-write path before sending or commenting. Never claim a reply was sent without a receipt.'
-      : 'If action is needed, explain the recommendation or next step. Do not change the external system.',
-    ...(config.mode === 'active' && purpose === 'analysis' ? ['', ROUTINE_CARD_INSTRUCTION] : []),
-  ].join('\n')
 }
 
 function taskVisiblePrompt(source: ConnectorSource, event: CollectedEvent): string {
@@ -659,119 +556,39 @@ function taskVisiblePrompt(source: ConnectorSource, event: CollectedEvent): stri
   ].filter((part) => part.length > 0).join('\n\n')
 }
 
-function parseGithubRepository(value: string): { owner: string; repo: string } | undefined {
-  const url = value.match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[#/?]|$)/iu)
-  const shorthand = value.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/u)
-  const match = url ?? shorthand
-  if (match === null) return undefined
-  return { owner: match[1]!, repo: match[2]!.replace(/\.git$/u, '') }
-}
-
-function matchesActors(item: GithubItem, actors: Set<string>): boolean {
-  return actors.size === 0 || item.author !== undefined && actors.has(item.author.toLocaleLowerCase())
-}
-
-function githubItem(value: Record<string, unknown>): GithubItem | undefined {
-  const number = integer(value.number)
-  const title = text(value.title)
-  const htmlUrl = text(value.htmlUrl ?? value.html_url)
-  const author = text(value.author)
-  const comments = integer(value.comments)
-  if (number === undefined || title === undefined || htmlUrl === undefined) return undefined
+function triggerPolicyFor(config: ConnectorSourceConfig): ConnectorTriggerPolicy {
+  const legacyActors = config.kind === 'github' ? config.actors ?? [] : []
+  const legacyKeywords = config.kind === 'dingtalk' ? config.keywords : []
   return {
-    number,
-    title,
-    state: text(value.state) ?? 'open',
-    ...(author === undefined ? {} : { author }),
-    labels: strings(value.labels),
-    ...(comments === undefined ? {} : { comments }),
-    htmlUrl,
-    createdAt: timeText(value.createdAt ?? value.created_at) ?? new Date().toISOString(),
-    updatedAt: timeText(value.updatedAt ?? value.updated_at) ?? new Date().toISOString(),
+    actors: config.trigger?.actors.length ? config.trigger.actors : legacyActors,
+    keywords: config.trigger?.keywords.length ? config.trigger.keywords : legacyKeywords,
+    mentionMe: config.trigger?.mentionMe === true,
+    ...(config.trigger?.semantic === undefined ? {} : { semantic: config.trigger.semantic }),
   }
 }
 
-function dingtalkMessage(value: Record<string, unknown>): DingtalkMessage | undefined {
-  const body = text(value.text ?? value.content ?? value.body ?? value.message)
-  if (body === undefined) return undefined
-  const id = text(value.messageId ?? value.msgId ?? value.id ?? value.uuid) ?? hash(JSON.stringify(value))
-  const sender = text(value.senderName ?? value.sender ?? value.senderId ?? value.from)
-  return {
-    id,
-    text: body,
-    ...(sender === undefined ? {} : { sender }),
-    occurredAt: timeText(value.createTime ?? value.createdAt ?? value.time ?? value.sendTime) ?? new Date().toISOString(),
-  }
-}
-
-function dingtalkTodo(value: Record<string, unknown>): DingtalkTodo | undefined {
-  const title = text(value.title ?? value.subject ?? value.name ?? value.content)
-  if (title === undefined) return undefined
-  const status = text(value.status ?? value.state) ?? (value.completed === true || value.done === true ? 'completed' : 'open')
-  if (/completed|done|closed|cancelled/iu.test(status)) return undefined
-  const id = text(value.id ?? value.taskId ?? value.todoId) ?? hash(JSON.stringify(value))
-  const dueAt = timeText(value.dueTime ?? value.dueAt ?? value.deadline)
-  return {
-    id,
-    title,
-    status,
-    ...(dueAt === undefined ? {} : { dueAt }),
-    occurredAt: timeText(value.updatedAt ?? value.modifiedAt ?? value.createdAt ?? value.dueTime) ?? new Date().toISOString(),
-  }
-}
-
-function recordsFrom(value: unknown, preferredKeys: readonly string[]): Array<Record<string, unknown>> {
-  const queue: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }]
-  while (queue.length > 0) {
-    const next = queue.shift()!
-    if (Array.isArray(next.value)) return next.value.filter(isRecord)
-    if (!isRecord(next.value) || next.depth >= 6) continue
-    for (const key of preferredKeys) {
-      const candidate = next.value[key]
-      if (Array.isArray(candidate)) return candidate.filter(isRecord)
+function sortEvents(events: readonly CollectedEvent[], direction: 'asc' | 'desc'): CollectedEvent[] {
+  const sorted = events.toSorted((left, right) => {
+    const leftTime = Date.parse(left.occurredAt)
+    const rightTime = Date.parse(right.occurredAt)
+    if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
+      return leftTime - rightTime
     }
-    for (const candidate of Object.values(next.value)) {
-      if (Array.isArray(candidate) && candidate.length > 0 && candidate.every(isRecord)) return candidate
-      if (isRecord(candidate)) queue.push({ value: candidate, depth: next.depth + 1 })
+    return left.occurredAt.localeCompare(right.occurredAt) || left.eventKey.localeCompare(right.eventKey)
+  })
+  return direction === 'asc' ? sorted : sorted.toReversed()
+}
+
+async function runBounded<T>(items: readonly T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (true) {
+      const index = next++
+      if (index >= items.length) return
+      await run(items[index]!)
     }
-  }
-  return []
-}
-
-function nextCursor(config: ConnectorSourceConfig, events: CollectedEvent[], previous: string | undefined): string | undefined {
-  if (config.kind !== 'dingtalk') return previous
-  return events.map((event) => event.occurredAt).toSorted().at(-1) ?? previous
-}
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined
-}
-
-function integer(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) ? value : undefined
-}
-
-function timeText(value: unknown): string | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value < 10_000_000_000 ? value * 1_000 : value).toISOString()
-  if (typeof value !== 'string' || value.trim().length === 0) return undefined
-  const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : value
-}
-
-function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`
-}
-
-function hash(value: string): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, 24)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  })
+  await Promise.all(workers)
 }
 
 function errorMessage(error: unknown): string {

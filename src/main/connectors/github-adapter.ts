@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import type { ConnectorCapabilityDefinition } from '../../shared/models'
+import type { ConnectorCapabilityDefinition, ConnectorIdentity } from '../../shared/models'
 import type { ConnectorAdapter, ConnectorExecutionContext } from './types'
+import { GithubEventSource } from './github-event-source'
 
 const GITHUB_API_BASE = 'https://api.github.com'
 const GITHUB_API_VERSION = '2022-11-28'
@@ -38,6 +39,8 @@ const getRepositoryArgsSchema = repositoryArgsSchema.extend({
 
 const listIssuesArgsSchema = repositoryArgsSchema.extend({
   state: z.enum(['open', 'closed', 'all']).default('open'),
+  sort: z.enum(['created', 'updated', 'comments']).default('created'),
+  direction: z.enum(['asc', 'desc']).default('desc'),
   ...paginationFields,
 })
 
@@ -47,6 +50,8 @@ const issueArgsSchema = repositoryArgsSchema.extend({
 
 const listPullRequestsArgsSchema = repositoryArgsSchema.extend({
   state: z.enum(['open', 'closed', 'all']).default('open'),
+  sort: z.enum(['created', 'updated', 'popularity', 'long-running']).default('created'),
+  direction: z.enum(['asc', 'desc']).default('desc'),
   ...paginationFields,
 })
 
@@ -79,10 +84,17 @@ export interface GithubTransport {
 
 export class GithubConnectorAdapter implements ConnectorAdapter {
   readonly kind = 'github'
+  readonly events = new GithubEventSource()
 
   constructor(private readonly transport: GithubTransport = createGithubTransport(fetch, process.env.BARN_GITHUB_API_BASE_URL ?? GITHUB_API_BASE)) {}
 
   async test(context: ConnectorExecutionContext): Promise<{ message: string }> {
+    const identity = await this.identity(context)
+    if (identity?.name === undefined) throw new Error('GitHub did not return an authenticated user')
+    return { message: `Connected to GitHub as ${identity.name}` }
+  }
+
+  async identity(context: ConnectorExecutionContext): Promise<ConnectorIdentity | undefined> {
     const token = credentialsSchema.parse(context.secrets).token
     const user = asRecord(await this.transport.request({
       method: 'GET',
@@ -91,7 +103,7 @@ export class GithubConnectorAdapter implements ConnectorAdapter {
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     }))
     const login = stringValue(user.login, 'GitHub user login')
-    return { message: `Connected to GitHub as ${login}` }
+    return { id: login, name: login, aliases: [login] }
   }
 
   async call(
@@ -135,7 +147,7 @@ export class GithubConnectorAdapter implements ConnectorAdapter {
         const perPage = pageSize(input)
         const result = await request(
           'GET',
-          `/user/repos?affiliation=owner&per_page=${perPage}&page=${input.page}&sort=pushed&direction=desc&visibility=all`,
+          `/user/repos?affiliation=owner,collaborator,organization_member&per_page=${perPage}&page=${input.page}&sort=pushed&direction=desc&visibility=all`,
         )
         const repositories = await enrichRepositories(
           records(result).map(repositorySummary),
@@ -184,7 +196,7 @@ export class GithubConnectorAdapter implements ConnectorAdapter {
         const perPage = pageSize(input)
         const result = records(await request(
           'GET',
-          `/repos/${repositoryPath(input)}/issues?state=${input.state}&per_page=${perPage}&page=${input.page}`,
+          `/repos/${repositoryPath(input)}/issues?state=${input.state}&sort=${input.sort}&direction=${input.direction}&per_page=${perPage}&page=${input.page}`,
         ))
         return {
           page: input.page,
@@ -205,7 +217,7 @@ export class GithubConnectorAdapter implements ConnectorAdapter {
         const perPage = pageSize(input)
         const result = records(await request(
           'GET',
-          `/repos/${repositoryPath(input)}/pulls?state=${input.state}&per_page=${perPage}&page=${input.page}`,
+          `/repos/${repositoryPath(input)}/pulls?state=${input.state}&sort=${input.sort}&direction=${input.direction}&per_page=${perPage}&page=${input.page}`,
         ))
         return {
           page: input.page,
@@ -398,6 +410,7 @@ function issueSummary(value: Record<string, unknown>) {
     htmlUrl: stringValue(value.html_url, 'issue URL'),
     createdAt: stringValue(value.created_at, 'creation time'),
     updatedAt: stringValue(value.updated_at, 'update time'),
+    body: boundedSummaryBody(value.body),
   }
 }
 
@@ -423,6 +436,7 @@ function pullRequestSummary(value: Record<string, unknown>) {
     htmlUrl: stringValue(value.html_url, 'pull request URL'),
     createdAt: stringValue(value.created_at, 'creation time'),
     updatedAt: stringValue(value.updated_at, 'update time'),
+    body: boundedSummaryBody(value.body),
   }
 }
 
@@ -445,6 +459,11 @@ function userLogin(value: unknown): string | undefined {
 function boundedText(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length === 0) return undefined
   return value.length <= 20_000 ? value : `${value.slice(0, 20_000)}\n…`
+}
+
+function boundedSummaryBody(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length === 0) return undefined
+  return value.length <= 4_000 ? value : `${value.slice(0, 4_000)}\n…`
 }
 
 function nullableString(value: unknown): string | undefined {

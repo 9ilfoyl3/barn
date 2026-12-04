@@ -6,6 +6,7 @@ import type {
   ConnectorSourceConfig,
   ConnectorSourceEvent,
   ConnectorSourceEventKind,
+  ConnectorTriggerPolicy,
   CreateConnectorSourceInput,
 } from '../../shared/models'
 
@@ -268,6 +269,12 @@ export class ConnectorSourceStore {
     return { event: this.getEvent(eventId), created: true }
   }
 
+  hasEvent(sourceId: string, eventKey: string): boolean {
+    return this.database.prepare(`
+      SELECT 1 FROM connector_source_events WHERE source_id = ? AND event_key = ? LIMIT 1
+    `).get(sourceId, eventKey) !== undefined
+  }
+
   getEvent(eventId: string): ConnectorSourceEvent {
     const row = this.database.prepare('SELECT * FROM connector_source_events WHERE id = ?').get(eventId) as ConnectorSourceEventRow | undefined
     if (row === undefined) throw new Error(`Unknown connector source event: ${eventId}`)
@@ -362,13 +369,15 @@ function validateConfig(config: ConnectorSourceConfig): ConnectorSourceConfig {
     if (events.some((event) => event !== 'issues' && event !== 'pullRequests')) {
       throw new Error('Unknown GitHub event type')
     }
+    const trigger = normalizeTriggerPolicy(config.trigger, config.actors, [])
     return {
       kind: 'github',
       connectorId: requireText(config.connectorId, 'Connector', 200),
       scope,
       ...(owner === undefined ? {} : { owner }),
       ...(repo === undefined ? {} : { repo }),
-      ...(config.actors === undefined ? {} : { actors: normalizeActors(config.actors) }),
+      ...(trigger.actors.length === 0 ? {} : { actors: trigger.actors }),
+      trigger,
       events,
       pollSeconds: pollSeconds(config.pollSeconds),
       ...(config.origin === undefined ? {} : { origin: normalizeOrigin(config.origin) }),
@@ -388,13 +397,15 @@ function validateConfig(config: ConnectorSourceConfig): ConnectorSourceConfig {
   if (events.some((event) => event !== 'messages' && event !== 'todos')) {
     throw new Error('Unknown DingTalk event type')
   }
+  const trigger = normalizeTriggerPolicy(config.trigger, [], config.keywords)
   return {
     kind: 'dingtalk',
     connectorId: requireText(config.connectorId, 'Connector', 200),
     ...(conversationId === undefined ? {} : { conversationId }),
     ...(userId === undefined ? {} : { userId }),
     ...(config.targetLabel === undefined ? {} : { targetLabel: requireText(config.targetLabel, 'Watch target', 500) }),
-    keywords: [...new Set(config.keywords.map((keyword) => requireText(keyword, 'Keyword', 100)))].slice(0, 20),
+    keywords: trigger.keywords,
+    trigger,
     events,
     pollSeconds: pollSeconds(config.pollSeconds),
     ...(config.origin === undefined ? {} : { origin: normalizeOrigin(config.origin) }),
@@ -402,6 +413,36 @@ function validateConfig(config: ConnectorSourceConfig): ConnectorSourceConfig {
     ...(config.instruction === undefined ? {} : { instruction: requireText(config.instruction, 'Watch instruction', 20_000) }),
     ...(config.mode === undefined ? {} : { mode: normalizeMode(config.mode) }),
   }
+}
+
+function normalizeTriggerPolicy(
+  trigger: ConnectorTriggerPolicy | undefined,
+  legacyActors: string[] | undefined,
+  legacyKeywords: string[] | undefined,
+): ConnectorTriggerPolicy {
+  const actors = normalizeActors(trigger?.actors ?? legacyActors ?? [])
+  const keywords = [...new Set((trigger?.keywords ?? legacyKeywords ?? [])
+    .map((keyword) => requireText(keyword, 'Keyword', 100)))]
+    .slice(0, 20)
+  const semantic = trigger?.semantic
+  return {
+    actors,
+    keywords,
+    mentionMe: trigger?.mentionMe === true,
+    ...(semantic === undefined ? {} : {
+      semantic: {
+        query: requireText(semantic.query, 'Semantic trigger', 2_000),
+        minConfidence: semanticConfidence(semantic.minConfidence),
+      },
+    }),
+  }
+}
+
+function semanticConfidence(value: number): number {
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error('Semantic confidence must be between 0 and 1')
+  }
+  return value
 }
 
 

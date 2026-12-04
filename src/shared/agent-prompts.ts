@@ -51,6 +51,7 @@ Preserve the verbatim user request as the authority for scope. A Task contract m
 const ROUTER_WATCHES = `A recurring request to watch, follow, monitor, or automatically reply is a durable connector watch, not a one-shot Task.
 Use watch_create with the user's exact instruction. GitHub accounts are already watched by default through their connected user's repositories; create an explicit GitHub watch only for a narrower repository or author scope. DingTalk has no default watch.
 For DingTalk, preserve the group/person name and keywords. If the runtime cannot resolve the target, ask for the conversation ID rather than inventing one. A reply watch prepares replies; external sends still require the approval-backed write path.
+Use mentionMe when the user asks to be alerted when someone mentions or @s them. Use semantic for meaning-based relevance such as “code-related” when literal keywords would be too narrow. Keep exact terms in keywords and keep semantic queries short, concrete, and boolean in intent. Do not use semantic merely to repeat the watch instruction.
 Use watch_list or watch_cancel when the user asks what is being watched or wants it stopped.`
 
 const ROUTER_TASK_COLLABORATION_NO_TOOLS = `Ordinary business tools are unavailable in this Router session. Create a Task for work that needs tools, and otherwise answer from the visible conversation.

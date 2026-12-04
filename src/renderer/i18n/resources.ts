@@ -99,6 +99,7 @@ const en = {
     approvalRequired: 'Approval required',
     noResults: 'No plugins found',
     safetyNote: 'Credentials stay on this device. Actions that can change external data wait for your approval unless an app explicitly supports direct send.',
+    semanticWatchPrivacy: 'Background watches can use your configured model to judge relevance. When a watch uses semantic matching, text from this connector is sent to that model.',
     skillUi: {
       all: 'All',
       system: 'System',
@@ -181,7 +182,7 @@ const en = {
     recurrenceWeekdays: 'Weekdays',
     recurrenceWeekly: 'Every week',
     routineDelivered: 'Delivered',
-    openRoutine: 'Use routine prompt: {{title}}',
+    openRoutine: 'Use routine action: {{title}}',
     acknowledgeRoutine: 'Acknowledge routine: {{title}}',
     scheduled: 'Scheduled',
     routinesEmpty: 'Your routines will appear here as Barn connects to your day.',
@@ -1098,6 +1099,7 @@ const zhCN: TranslationSchema = {
     approvalRequired: '发送前审批',
     noResults: '未找到插件',
     safetyNote: '凭证只保存在本机。除明确支持直接发送的应用外，修改外部数据的操作会先等待你的确认。',
+    semanticWatchPrivacy: '后台关注可以使用你配置的模型判断相关性。开启语义匹配时，该连接器中的文本内容会发送给这个模型。',
     skillUi: {
       all: '全部',
       system: '系统',
@@ -1180,7 +1182,7 @@ const zhCN: TranslationSchema = {
     recurrenceWeekdays: '工作日',
     recurrenceWeekly: '每周',
     routineDelivered: '已推送',
-    openRoutine: '使用例程提示：{{title}}',
+    openRoutine: '填入例程动作：{{title}}',
     acknowledgeRoutine: '确认例程：{{title}}',
     scheduled: '已排期',
     routinesEmpty: '连接你的日常工作后，相关事项会出现在这里。',

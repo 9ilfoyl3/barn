@@ -115,7 +115,7 @@ test('auto-watches GitHub and creates a natural-language watch through the Route
     await page.screenshot({ path: 'test-results/barn-silent-watch-routine.png', fullPage: true })
     await routineCard.click()
     const composer = page.getByLabel('Message Barn')
-    await expect(page.locator('.prompt-bar__input')).toContainText('帮我复核 GitHub acme/payments issue #42')
+    await expect(page.locator('.prompt-bar__input')).toHaveText('Review the retry fix before release')
     await page.screenshot({ path: 'test-results/barn-routine-prompt-prefilled.png', fullPage: true })
     await composer.fill('Watch acme/payments and only issues from octocat. Analyze anything that needs my attention.')
     await composer.press('Enter')
@@ -125,11 +125,18 @@ test('auto-watches GitHub and creates a natural-language watch through the Route
       scope: source.config.kind === 'github' ? source.config.scope : undefined,
       origin: source.config.kind === 'github' ? source.config.origin : undefined,
       actors: source.config.kind === 'github' ? source.config.actors : undefined,
+      trigger: source.config.trigger,
       instruction: source.config.instruction,
     })))).toContainEqual({
       scope: 'repository',
       origin: 'router',
       actors: ['octocat'],
+      trigger: {
+        actors: ['octocat'],
+        keywords: [],
+        mentionMe: true,
+        semantic: { query: 'Payment regressions and release blockers', minConfidence: 0.7 },
+      },
       instruction: 'Watch issues from octocat in acme/payments and analyze what needs attention.',
     })
     await expect(page.locator('.barn-toast')).toHaveCount(0, { timeout: 8_000 })
@@ -237,6 +244,8 @@ function writeModelResponse(response: ServerResponse, state: { modelRequests: nu
         target: 'acme/payments',
         actors: ['octocat'],
         keywords: [],
+        mentionMe: true,
+        semantic: { query: 'Payment regressions and release blockers', minConfidence: 0.7 },
         purpose: 'analysis',
         instruction: 'Watch issues from octocat in acme/payments and analyze what needs attention.',
       },

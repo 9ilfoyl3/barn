@@ -2,16 +2,20 @@ import { randomBytes } from 'node:crypto'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type {
   AutomationSettings,
   ConnectorCallInput,
   ConnectorCallResult,
+  ConnectorIdentity,
   ConnectorInstance,
 } from '../../src/shared/models'
 import { AesGcmEventCipher } from '../../src/main/session/event-cipher'
 import { SessionStore } from '../../src/main/session/session-store'
 import { ConnectorSourceService, type ConnectorReadClient } from '../../src/main/sources/connector-source-service'
+import type { ConnectorSemanticClassifier } from '../../src/main/sources/connector-semantic-classifier'
+import { DingtalkEventSource } from '../../src/main/connectors/dingtalk-event-source'
+import { GithubEventSource } from '../../src/main/connectors/github-event-source'
 import { TaskService } from '../../src/main/tasks/task-service'
 
 interface Harness {
@@ -24,12 +28,17 @@ interface Harness {
 
 class FakeConnector implements ConnectorReadClient {
   kind: 'github' | 'dingtalk' = 'github'
+  status: ConnectorInstance['status'] = 'ready'
   issues: Record<string, unknown>[] = []
   pullRequests: Record<string, unknown>[] = []
   messages: Record<string, unknown>[] = []
+  todos: Record<string, unknown>[] = []
   repositories: Record<string, unknown>[] = []
   users: Record<string, unknown>[] = []
   chats: Record<string, unknown>[] = []
+  identityValue: ConnectorIdentity | undefined = { id: 'user-self', name: '成佳铭', aliases: ['成佳铭'] }
+  private readonly githubEvents = new GithubEventSource()
+  private readonly dingtalkEvents = new DingtalkEventSource()
 
   async list(): Promise<ConnectorInstance[]> {
     return [{
@@ -38,7 +47,7 @@ class FakeConnector implements ConnectorReadClient {
       name: this.kind === 'github' ? 'GitHub work' : 'DingTalk work',
       enabled: true,
       configured: true,
-      status: 'ready',
+      status: this.status,
       config: {},
       capabilities: [],
       createdAt: '2026-11-26T00:00:00.000Z',
@@ -54,8 +63,18 @@ class FakeConnector implements ConnectorReadClient {
     if (input.capability === 'dingtalk.chatSearch') return { kind: 'result', value: { messages: this.messages } }
     if (input.capability === 'dingtalk.contactSearch') return { kind: 'result', value: { users: this.users } }
     if (input.capability === 'dingtalk.messageList') return { kind: 'result', value: { messages: this.messages } }
-    if (input.capability === 'dingtalk.todoList') return { kind: 'result', value: { tasks: [] } }
+    if (input.capability === 'dingtalk.todoList') return { kind: 'result', value: { tasks: this.todos } }
     throw new Error(`Unexpected capability: ${input.capability}`)
+  }
+
+  async identity(): Promise<ConnectorIdentity | undefined> {
+    return this.identityValue
+  }
+
+  eventSource(kind: string) {
+    if (kind === 'github') return this.githubEvents
+    if (kind === 'dingtalk') return this.dingtalkEvents
+    return undefined
   }
 }
 
@@ -63,7 +82,7 @@ async function harness(settings: AutomationSettings = {
   mode: 'observe',
   maxPendingSuggestions: 20,
   suggestionCooldownMinutes: 0,
-}): Promise<Harness> {
+}, semanticClassifier?: ConnectorSemanticClassifier): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'barn-connector-source-service-'))
   const sessions = new SessionStore(join(directory, 'sessions.db'), new AesGcmEventCipher(randomBytes(32)))
   await sessions.initialize()
@@ -72,6 +91,7 @@ async function harness(settings: AutomationSettings = {
   const service = new ConnectorSourceService(sessions.connectorSources, tasks, connector, {
     pollIntervalMs: 0,
     getAutomationSettings: () => settings,
+    ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
   })
   return { directory, sessions, tasks, service, connector }
 }
@@ -111,6 +131,115 @@ describe('ConnectorSourceService', () => {
     await h.service.pollNow()
     expect(h.tasks.list()).toHaveLength(1)
     expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(2)
+    h.sessions.close()
+  })
+
+  it('retries a connector whose previous call left it in an error state', async () => {
+    const h = await harness()
+    h.connector.status = 'error'
+    h.connector.issues = [issue(1, 'Recovered after a transient failure', '2026-11-26T00:00:00.000Z')]
+    const source = h.service.create({
+      name: 'Recovery watch',
+      config: {
+        kind: 'github',
+        connectorId: 'github-connector',
+        owner: 'acme',
+        repo: 'payments',
+        events: ['issues'],
+        pollSeconds: 60,
+      },
+    })
+
+    await h.service.pollNow()
+
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(1)
+    h.sessions.close()
+  })
+
+  it('keeps the DingTalk message cursor independent from todo activity', async () => {
+    const h = await harness()
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', 'Baseline message', '2026-11-26T00:00:00.000Z')]
+    h.connector.todos = [{ taskId: 'todo-1', title: 'Baseline todo', updatedAt: '2026-11-26T03:00:00.000Z' }]
+    const source = h.service.create({
+      name: 'Mixed DingTalk watch',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        events: ['messages', 'todos'],
+        pollSeconds: 180,
+      },
+    })
+
+    await h.service.pollNow()
+
+    expect(h.sessions.connectorSources.state(source.id).cursor).toBe('2026-11-26T00:00:00.000Z')
+    h.sessions.close()
+  })
+
+  it('does not replay events beyond the first bounded GitHub baseline sample', async () => {
+    const h = await harness()
+    h.connector.repositories = [
+      { fullName: 'acme/payments', owner: 'acme', name: 'payments' },
+      { fullName: 'acme/billing', owner: 'acme', name: 'billing' },
+    ]
+    h.connector.issues = Array.from({ length: 30 }, (_, index) => issue(
+      index + 1,
+      `Issue ${index + 1}`,
+      new Date(Date.UTC(2026, 10, 26, 0, index)).toISOString(),
+    ))
+    const source = h.service.create({
+      name: 'Large GitHub baseline',
+      config: {
+        kind: 'github',
+        connectorId: 'github-connector',
+        scope: 'bound-user',
+        events: ['issues'],
+        pollSeconds: 60,
+      },
+    })
+
+    await h.service.pollNow()
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(50)
+    await h.service.pollNow()
+
+    expect(h.tasks.list()).toHaveLength(0)
+    h.sessions.close()
+  })
+
+  it('detects GitHub mentions through the provider-independent trigger policy', async () => {
+    const h = await harness()
+    h.connector.identityValue = { id: 'octocat', name: 'octocat', aliases: ['octocat'] }
+    h.connector.issues = [issue(8, 'Release review', '2026-11-26T00:00:00.000Z')]
+    const source = h.service.create({
+      name: 'Mention watch',
+      config: {
+        kind: 'github',
+        connectorId: 'github-connector',
+        owner: 'acme',
+        repo: 'payments',
+        trigger: { actors: [], keywords: [], mentionMe: true },
+        events: ['issues'],
+        pollSeconds: 60,
+      },
+    })
+    await h.service.pollNow()
+    expect(h.tasks.list()).toHaveLength(0)
+
+    h.connector.issues = [{
+      ...issue(8, 'Release review', '2026-11-26T01:00:00.000Z'),
+      body: '@octocat please review this release.',
+    }]
+    await h.service.pollNow()
+
+    expect(h.tasks.list()).toMatchObject([{
+      title: 'Review GitHub acme/payments issue #8: Release review',
+    }])
+    expect(h.sessions.connectorSources.listEvents(source.id).some((event) => (
+      event.summary.includes('Mentions: you')
+    ))).toBe(true)
     h.sessions.close()
   })
 
@@ -378,7 +507,149 @@ describe('ConnectorSourceService', () => {
       status: 'proposed',
       title: 'Review DingTalk message: 上线审批还差你确认',
     }])
-    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(2)
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(3)
+    h.sessions.close()
+  })
+
+  it('uses the model semantic gate for meaning-based DingTalk relevance after the baseline', async () => {
+    const classify = vi.fn(async ({ events }: Parameters<ConnectorSemanticClassifier['classify']>[0]) => (
+      events.map((event) => ({
+        id: event.id,
+        matches: event.text.includes('超时'),
+        confidence: 0.92,
+        category: 'reliability',
+      }))
+    ))
+    const h = await harness(undefined, { classify })
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', '今天版本计划确认一下')]
+    const source = h.service.create({
+      name: '司法标品研发团队',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        trigger: {
+          actors: [],
+          keywords: [],
+          mentionMe: false,
+          semantic: { query: '涉及代码、接口、缺陷或技术实现的问题', minConfidence: 0.7 },
+        },
+        events: ['messages'],
+        pollSeconds: 180,
+      },
+    })
+    await h.service.pollNow()
+    expect(h.tasks.list()).toHaveLength(0)
+
+    h.connector.messages = [
+      ...h.connector.messages,
+      dingtalkMessage('m2', '你们连接超时设置的都只有60s？', '2026-11-26T01:00:00.000Z'),
+      dingtalkMessage('m3', '午饭吃什么', '2026-11-26T02:00:00.000Z'),
+    ]
+    await h.service.pollNow()
+
+    expect(h.tasks.list()).toMatchObject([{
+      status: 'proposed',
+      title: 'Review DingTalk message: 你们连接超时设置的都只有60s？',
+    }])
+    expect(classify).toHaveBeenCalledTimes(1)
+    expect(classify.mock.calls[0]?.[0].events.map((event) => event.text)).toEqual([
+      '你们连接超时设置的都只有60s？',
+      '午饭吃什么',
+    ])
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(3)
+    h.sessions.close()
+  })
+
+  it('lets an explicit mention bypass semantic classification while semantic matches still run', async () => {
+    const classify = vi.fn(async ({ events }: Parameters<ConnectorSemanticClassifier['classify']>[0]) => (
+      events.map((event) => ({
+        id: event.id,
+        matches: event.text.includes('接口'),
+        confidence: 0.88,
+      }))
+    ))
+    const h = await harness(undefined, { classify })
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', '早上好')]
+    const source = h.service.create({
+      name: '司法标品研发团队',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        trigger: {
+          actors: [],
+          keywords: [],
+          mentionMe: true,
+          semantic: { query: '涉及代码或接口的技术问题', minConfidence: 0.7 },
+        },
+        events: ['messages'],
+        pollSeconds: 180,
+      },
+    })
+    await h.service.pollNow()
+    h.connector.messages = [
+      ...h.connector.messages,
+      dingtalkMessage('m2', '@成佳铭 帮忙看下部署', '2026-11-26T01:00:00.000Z'),
+      dingtalkMessage('m3', '这个接口参数要调整', '2026-11-26T02:00:00.000Z'),
+      dingtalkMessage('m4', '收到', '2026-11-26T03:00:00.000Z'),
+    ]
+    await h.service.pollNow()
+
+    expect(h.tasks.list().map((task) => task.title).toSorted()).toEqual([
+      'Review DingTalk message: @成佳铭 帮忙看下部署',
+      'Review DingTalk message: 这个接口参数要调整',
+    ].toSorted())
+    expect(classify.mock.calls[0]?.[0].events.map((event) => event.text)).toEqual([
+      '这个接口参数要调整',
+      '收到',
+    ])
+    expect(h.sessions.connectorSources.listEvents(source.id)).toHaveLength(4)
+    h.sessions.close()
+  })
+
+  it('does not advance the cursor when semantic classification fails', async () => {
+    let fail = true
+    const classify = vi.fn(async ({ events }: Parameters<ConnectorSemanticClassifier['classify']>[0]) => {
+      if (fail) throw new Error('classifier unavailable')
+      return events.map((event) => ({ id: event.id, matches: true, confidence: 0.9 }))
+    })
+    const h = await harness(undefined, { classify })
+    h.connector.kind = 'dingtalk'
+    h.connector.messages = [dingtalkMessage('m1', 'baseline', '2026-11-26T00:00:00.000Z')]
+    const source = h.service.create({
+      name: 'Semantic retry',
+      config: {
+        kind: 'dingtalk',
+        connectorId: 'github-connector',
+        conversationId: 'cid_launch',
+        keywords: [],
+        trigger: {
+          actors: [],
+          keywords: [],
+          mentionMe: false,
+          semantic: { query: 'Anything technical', minConfidence: 0.7 },
+        },
+        events: ['messages'],
+        pollSeconds: 180,
+      },
+    })
+    await h.service.pollNow()
+    h.connector.messages = [
+      ...h.connector.messages,
+      dingtalkMessage('m2', 'technical change', '2026-11-26T01:00:00.000Z'),
+    ]
+    await h.service.pollNow()
+    expect(h.tasks.list()).toHaveLength(0)
+    expect(h.sessions.connectorSources.state(source.id).cursor).toBe('2026-11-26T00:00:00.000Z')
+
+    fail = false
+    await h.service.pollNow()
+    expect(h.tasks.list()).toMatchObject([{ title: 'Review DingTalk message: technical change' }])
     h.sessions.close()
   })
 })

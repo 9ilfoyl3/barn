@@ -129,7 +129,7 @@ describe('GitHub connector', () => {
     }))
   })
 
-  it('lists owned repositories with pagination and complete metadata', async () => {
+  it('lists connected repositories with pagination and complete metadata', async () => {
     const { requests, transport } = requestedTransport(() => [repositoryFixture()])
     const adapter = new GithubConnectorAdapter(transport)
 
@@ -150,7 +150,7 @@ describe('GitHub connector', () => {
       })],
     }))
     expect(requests).toContainEqual(expect.objectContaining({
-      path: '/user/repos?affiliation=owner&per_page=1&page=2&sort=pushed&direction=desc&visibility=all',
+      path: '/user/repos?affiliation=owner,collaborator,organization_member&per_page=1&page=2&sort=pushed&direction=desc&visibility=all',
     }))
   })
 

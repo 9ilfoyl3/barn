@@ -341,3 +341,8 @@ const api: BarnBridge = {
   dingtalk,
 }
 contextBridge.exposeInMainWorld('barn', api)
+if (process.env.BARN_E2E === '1') {
+  contextBridge.exposeInMainWorld('barnTest', {
+    classifyConnectorEvents: (input: unknown) => ipcRenderer.invoke('test:classify-connector-events', input),
+  })
+}

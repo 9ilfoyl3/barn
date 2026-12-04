@@ -2,7 +2,7 @@ import { ImapFlow } from 'imapflow'
 import { simpleParser, type AddressObject } from 'mailparser'
 import nodemailer from 'nodemailer'
 import { z } from 'zod'
-import type { ConnectorCapabilityDefinition } from '../../shared/models'
+import type { ConnectorCapabilityDefinition, ConnectorIdentity } from '../../shared/models'
 import type { ConnectorAdapter, ConnectorExecutionContext } from './types'
 
 const configSchema = z.object({
@@ -108,6 +108,11 @@ export class EmailConnectorAdapter implements ConnectorAdapter {
     const connection = parseConnection(context)
     await this.transport.test(connection)
     return { message: `Connected to ${connection.config.imapHost} as ${connection.config.emailAddress}` }
+  }
+
+  async identity(context: ConnectorExecutionContext): Promise<ConnectorIdentity | undefined> {
+    const address = parseConnection(context).config.emailAddress
+    return { id: address, name: address, aliases: [address] }
   }
 
   async call(

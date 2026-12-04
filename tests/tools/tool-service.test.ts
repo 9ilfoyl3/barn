@@ -9,6 +9,7 @@ import { SessionStore } from '../../src/main/session/session-store'
 import { randomBytes } from 'node:crypto'
 import type { SkillService } from '../../src/main/skills/skill-service'
 import type { ConnectorService } from '../../src/main/connectors/connector-service'
+import type { ConnectorSourceService } from '../../src/main/sources/connector-source-service'
 import { BUILT_IN_CONNECTORS } from '../../src/main/connectors/catalog'
 import type { AccessMode, ApprovalRequest } from '../../src/shared/models'
 import { minimalPdf } from '../fixtures/pdf'
@@ -21,6 +22,7 @@ interface ServiceOptions {
     waitForDecision: (approvalId: string) => Promise<'approved' | 'denied'>
   }
   shell?: ShellService
+  watches?: () => ConnectorSourceService
 }
 
 async function createService(options: ServiceOptions = {}): Promise<{
@@ -42,6 +44,7 @@ async function createService(options: ServiceOptions = {}): Promise<{
       ...(options.accessRoots === undefined ? {} : { accessRoots: options.accessRoots }),
       ...(options.getAccessMode === undefined ? {} : { getAccessMode: options.getAccessMode }),
       ...(options.getPermissions === undefined ? {} : { getPermissions: options.getPermissions }),
+      ...(options.watches === undefined ? {} : { watches: options.watches }),
       shell: options.shell ?? ({ run: vi.fn() } as unknown as ShellService),
     }),
     workspace,
@@ -65,6 +68,57 @@ function approvalRequired(id = '00000000-0000-4000-8000-000000000001') {
 }
 
 describe('ToolService', () => {
+  it('passes mention and semantic trigger rules to connector watches', async () => {
+    const createWatch = vi.fn(async (_input: unknown) => ({
+      id: '00000000-0000-4000-8000-000000000001',
+      name: 'DingTalk · 司法标品研发团队',
+      enabled: true,
+      config: {
+        kind: 'dingtalk',
+        connectorId: '00000000-0000-4000-8000-000000000002',
+        conversationId: 'cid_launch',
+        targetLabel: '司法标品研发团队',
+        keywords: [],
+        trigger: {
+          actors: [],
+          keywords: [],
+          mentionMe: true,
+          semantic: { query: 'Code-related work', minConfidence: 0.7 },
+        },
+        events: ['messages'],
+        pollSeconds: 180,
+        origin: 'router',
+        purpose: 'analysis',
+        mode: 'active',
+      },
+      createdAt: '2026-12-03T00:00:00.000Z',
+      updatedAt: '2026-12-03T00:00:00.000Z',
+    }))
+    const watches = {
+      createWatch,
+      listWatches: vi.fn(() => []),
+      cancelWatch: vi.fn(),
+    } as unknown as ConnectorSourceService
+    const { service } = await createService({ watches: () => watches })
+
+    const result = await service.execute('watch_create', {
+      provider: 'dingtalk',
+      target: '司法标品研发团队',
+      actors: [],
+      keywords: [],
+      mentionMe: true,
+      semantic: { query: 'Code-related work', minConfidence: 0.7 },
+      purpose: 'analysis',
+      instruction: 'Only tell me about code-related messages or mentions.',
+    })
+
+    expect(result.isError).not.toBe(true)
+    expect(createWatch).toHaveBeenCalledWith(expect.objectContaining({
+      mentionMe: true,
+      semantic: { query: 'Code-related work', minConfidence: 0.7 },
+    }))
+  })
+
   it('discloses only ordinary synchronous tools to the Router', async () => {
     const { service } = await createService()
     const tools = service.listRouterTools()

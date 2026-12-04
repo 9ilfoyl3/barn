@@ -168,6 +168,7 @@ test('configures and removes a GitHub token connector', async () => {
     await expect(plugins.getByText('Search repositories', { exact: true })).toBeVisible()
     await expect(plugins.getByText('List my repositories', { exact: true })).toBeVisible()
     await expect(plugins.getByText('Read a repository', { exact: true })).toBeVisible()
+    await expect(plugins.getByText(/Background watches can use your configured model.*sent to that model/)).toBeVisible()
     await expect.poll(async () => page.evaluate(async () => {
       const instances = await window.barn.connectors.list()
       return instances.map((instance) => ({
@@ -246,6 +247,7 @@ test('shows a simple DingTalk install and sign-in flow', async () => {
     await expect(setup).toContainText('small local connector')
     await expect(setup.getByRole('button', { name: 'Install', exact: true })).toBeVisible()
     await expect(setup.getByText(/\b(dws|cli)\b/iu)).toHaveCount(0)
+    await expect(setup.getByRole('checkbox', { name: 'Allow direct send', exact: true })).toBeChecked()
     await expect(plugins.getByText('Read messages', { exact: true })).toBeVisible()
     await expect(plugins.getByText('Direct send', { exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/barn-dingtalk.png', fullPage: true })

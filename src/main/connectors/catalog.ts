@@ -37,6 +37,24 @@ const GITHUB_STATE_PROPERTY = {
   default: 'open',
 } as const
 
+const GITHUB_ISSUE_SORT_PROPERTY = {
+  type: 'string',
+  enum: ['created', 'updated', 'comments'],
+  default: 'created',
+} as const
+
+const GITHUB_PULL_REQUEST_SORT_PROPERTY = {
+  type: 'string',
+  enum: ['created', 'updated', 'popularity', 'long-running'],
+  default: 'created',
+} as const
+
+const GITHUB_DIRECTION_PROPERTY = {
+  type: 'string',
+  enum: ['asc', 'desc'],
+  default: 'desc',
+} as const
+
 export const EMAIL_CONNECTOR: ConnectorDefinition = {
   kind: 'email',
   name: 'Email',
@@ -142,10 +160,18 @@ const DINGTALK_TARGET_RULE = {
 export const DINGTALK_CONNECTOR: ConnectorDefinition = {
   kind: 'dingtalk',
   name: 'DingTalk',
-  description: 'Connect your DingTalk account to search chats and contacts, read your calendar, tasks, and messages, and send messages directly.',
+  description: 'Connect your DingTalk account to search chats and contacts, read your calendar, tasks, and messages, and send messages as the connected user.',
   icon: 'message-circle',
   hideConnectionName: true,
-  configFields: [],
+  configFields: [
+    {
+      key: 'allowDirectSend',
+      label: 'Allow direct send',
+      type: 'boolean',
+      required: false,
+      defaultValue: true,
+    },
+  ],
   credentialFields: [],
   capabilities: [
     {
@@ -240,7 +266,7 @@ export const DINGTALK_CONNECTOR: ConnectorDefinition = {
     {
       id: 'dingtalk.send',
       name: 'Send message',
-      description: 'Send a DingTalk message immediately as the connected user.',
+      description: 'Send a DingTalk message as the connected user. Direct send can be turned off in the connection settings.',
       risk: 'external-write',
       requiresApproval: false,
       inputSchema: {
@@ -347,6 +373,8 @@ export const GITHUB_CONNECTOR: ConnectorDefinition = {
         properties: {
           ...GITHUB_REPOSITORY_PROPERTIES,
           state: GITHUB_STATE_PROPERTY,
+          sort: GITHUB_ISSUE_SORT_PROPERTY,
+          direction: GITHUB_DIRECTION_PROPERTY,
           ...GITHUB_PAGINATION_PROPERTIES,
         },
       },
@@ -378,6 +406,8 @@ export const GITHUB_CONNECTOR: ConnectorDefinition = {
         properties: {
           ...GITHUB_REPOSITORY_PROPERTIES,
           state: GITHUB_STATE_PROPERTY,
+          sort: GITHUB_PULL_REQUEST_SORT_PROPERTY,
+          direction: GITHUB_DIRECTION_PROPERTY,
           ...GITHUB_PAGINATION_PROPERTIES,
         },
       },

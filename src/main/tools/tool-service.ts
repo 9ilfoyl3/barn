@@ -124,12 +124,18 @@ const sessionHistoryInput = z.object({
 }).strict()
 
 const connectorListInput = z.object({}).strict()
+const semanticTriggerInput = z.object({
+  query: z.string().trim().min(1).max(2_000),
+  minConfidence: z.number().min(0).max(1).default(0.65),
+}).strict()
 const watchCreateInput = z.object({
   provider: z.enum(['github', 'dingtalk']),
   connectorId: z.string().uuid().optional(),
   target: z.string().trim().max(500).default(''),
   actors: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
   keywords: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  mentionMe: z.boolean().default(false),
+  semantic: semanticTriggerInput.optional(),
   purpose: z.enum(['analysis', 'reply']).default('analysis'),
   instruction: z.string().trim().min(1).max(20_000),
 }).strict()
@@ -234,7 +240,7 @@ const ROUTER_TOOL_DESCRIPTIONS: Record<(typeof ROUTER_DIRECT_TOOLS)[number], str
   memory_forget: 'Archive one durable memory entry by id.',
   connector_list: 'List configured connectors, their status, and every capability input schema. Call this before using a connector.',
   connector_call: 'Invoke one connector capability with arguments matching its declared inputSchema. Reads return immediately; approval-backed writes queue an Action.',
-  watch_create: 'Create a durable background watch for a connected GitHub repository/user set or DingTalk conversation. Use the user’s instruction and reply purpose exactly; do not configure sources yourself.',
+  watch_create: 'Create a durable background watch for a connected GitHub repository/user set or DingTalk conversation. Supports actor, keyword, mention-me, and model-evaluated semantic triggers. Use the user’s instruction and reply purpose exactly; do not configure sources yourself.',
   watch_list: 'List active connector watches so the user can see or manage what Barn is monitoring.',
   watch_cancel: 'Stop one active connector watch by id, name, or DingTalk target name.',
   skill_list: 'List enabled user-installed skills and their summaries.',
@@ -393,6 +399,8 @@ export class ToolService {
             target: args.target,
             actors: args.actors,
             keywords: args.keywords,
+            mentionMe: args.mentionMe,
+            ...(args.semantic === undefined ? {} : { semantic: args.semantic }),
             purpose: args.purpose,
             instruction: args.instruction,
           })
@@ -1256,6 +1264,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function watchView(source: import('../../shared/models').ConnectorSource): Record<string, unknown> {
+  const trigger = source.config.trigger
   return {
     id: source.id,
     name: source.name,
@@ -1267,9 +1276,18 @@ function watchView(source: import('../../shared/models').ConnectorSource): Recor
       ? {
           scope: source.config.scope ?? 'repository',
           repository: source.config.owner === undefined ? undefined : `${source.config.owner}/${source.config.repo}`,
-          actors: source.config.actors ?? [],
+          actors: trigger?.actors ?? source.config.actors ?? [],
+          keywords: trigger?.keywords ?? [],
+          mentionMe: trigger?.mentionMe ?? false,
+          semantic: trigger?.semantic,
         }
-      : { target: source.config.targetLabel ?? source.config.conversationId ?? source.config.userId, keywords: source.config.keywords }),
+      : {
+          target: source.config.targetLabel ?? source.config.conversationId ?? source.config.userId,
+          actors: trigger?.actors ?? [],
+          keywords: trigger?.keywords ?? source.config.keywords,
+          mentionMe: trigger?.mentionMe ?? false,
+          semantic: trigger?.semantic,
+        }),
     lastCheckedAt: source.lastCheckedAt,
     lastError: source.lastError,
   }
