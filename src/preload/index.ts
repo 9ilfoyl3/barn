@@ -266,7 +266,7 @@ const connectorSources: ConnectorSourceBridge = {
 }
 
 const routines: RoutineNotificationBridge = {
-  list: () => ipcRenderer.invoke('routines:list'),
+  list: (options) => ipcRenderer.invoke('routines:list', options),
   acknowledge: (id: string) => ipcRenderer.invoke('routines:acknowledge', id),
   onEvent: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, routineEvent: Parameters<typeof listener>[0]): void => listener(routineEvent)

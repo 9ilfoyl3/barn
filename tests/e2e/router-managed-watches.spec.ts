@@ -82,14 +82,14 @@ test('auto-watches GitHub and creates a natural-language watch through the Route
       return source === undefined ? 0 : (await window.barn.connectorSources.listEvents(source.id)).length
     })).toBe(1)
     expect(await page.evaluate(async () => (await window.barn.tasks.list()).length)).toBe(0)
-    expect(await page.evaluate(async () => (await window.barn.routines.list()).length)).toBe(0)
+    expect(await page.evaluate(async () => (await window.barn.routines.list()).items.length)).toBe(0)
 
     fixture.version = 2
     await page.evaluate(() => window.barn.connectorSources.pollNow())
-    await expect.poll(async () => page.evaluate(async () => (await window.barn.routines.list()).length), {
+    await expect.poll(async () => page.evaluate(async () => (await window.barn.routines.list()).items.length), {
       timeout: 45_000,
     }).toBe(1)
-    const routine = await page.evaluate(async () => (await window.barn.routines.list())[0])
+    const routine = await page.evaluate(async () => (await window.barn.routines.list()).items[0])
     expect(routine).toMatchObject({
       sourceLabel: 'GitHub',
       provider: 'github',

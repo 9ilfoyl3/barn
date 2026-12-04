@@ -422,6 +422,7 @@ void app.whenReady().then(async () => {
     },
   )
   taskKeeper = new TaskKeeper(agentService, taskService, sessionStore, {
+    resumeQueuedRoutineTasks: false,
     routerRequestIdForTask: (taskId) => routerService?.requestIdForTask(taskId),
     providerConcurrency: taskProviderConcurrency(),
     getProviderId: () => modelService?.getDefaultSelection()?.providerId,
