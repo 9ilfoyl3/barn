@@ -1177,7 +1177,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const conversationApprovals = pendingApprovals.filter((approval) => (
     approval.title !== 'Approve browser action' || approval.taskId !== undefined
   ))
-  const taskCenterApprovals = pendingApprovals.filter((approval) => approval.title !== 'Approve browser action')
   const routineMessages = displayMessages
     .filter((message) => message.routineDelivery === true && !acknowledgedRoutineIds.has(message.key))
     .slice(-20)
@@ -1608,7 +1607,6 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           ) : view === 'tasks' ? (
             <TaskCenter
               tasks={workTasks}
-              approvals={taskCenterApprovals}
               loading={tasksLoading}
               error={taskError}
               onOpenTask={openTask}

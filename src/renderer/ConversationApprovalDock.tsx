@@ -5,6 +5,8 @@ import type { ApprovalRequest } from '../shared/models'
 import { TaskApprovalCard } from './TaskApprovalCard'
 import { EASE_OUT } from './components/beui/lib/ease'
 
+const MAX_VISIBLE_APPROVALS = 3
+
 export interface ConversationApprovalDockProps {
   approvals: ApprovalRequest[]
   busyApprovalId: string | undefined
@@ -26,10 +28,14 @@ export function ConversationApprovalDock({
   const orderedApprovals = useMemo(() => approvals.toSorted((left, right) => (
     left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
   )), [approvals])
+  const visibleApprovals = useMemo(
+    () => orderedApprovals.slice(0, MAX_VISIBLE_APPROVALS),
+    [orderedApprovals],
+  )
   const stackRef = useRef<HTMLDivElement>(null)
   const [frontHeight, setFrontHeight] = useState<number>()
-  const frontApproval = orderedApprovals[0]
-  const visibleLayers = Math.max(0, orderedApprovals.length - 1)
+  const frontApproval = visibleApprovals[0]
+  const visibleLayers = Math.max(0, visibleApprovals.length - 1)
   const stackOffset = visibleLayers * 8
 
   useLayoutEffect(() => {
@@ -46,7 +52,7 @@ export function ConversationApprovalDock({
     return () => observer.disconnect()
   }, [frontApproval?.id])
 
-  if (orderedApprovals.length === 0) return null
+  if (visibleApprovals.length === 0) return null
 
   return (
     <section
@@ -58,15 +64,15 @@ export function ConversationApprovalDock({
         ref={stackRef}
         style={frontHeight === undefined ? undefined : { height: frontHeight + stackOffset + 2 }}
       >
-        <AnimatePresence initial>
-          {orderedApprovals.map((approval, index) => (
+        <AnimatePresence initial mode="wait">
+          {visibleApprovals.map((approval, index) => (
             <motion.div
               className="conversation-approval-card-motion"
               data-approval-stack-id={approval.id}
               data-front={index === 0 ? 'true' : 'false'}
               key={approval.id}
               style={{
-                zIndex: orderedApprovals.length - index,
+                zIndex: visibleApprovals.length - index,
                 top: stackOffset + 2,
                 ...(index === 0 || frontHeight === undefined ? {} : { height: frontHeight }),
               }}

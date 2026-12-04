@@ -11,11 +11,10 @@ import {
   X,
 } from 'lucide-react'
 import './task-center.css'
-import type { ApprovalRequest, ConnectorActionSummary, Task, TaskStatus } from '../shared/models'
+import type { Task, TaskStatus } from '../shared/models'
 import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import { Input } from './components/Input'
 import { useErrorToast } from './notifications'
-import { TaskApprovalCard } from './TaskApprovalCard'
 import { Button } from './components/Button'
 import { Card } from './components/beui/components/motion/card'
 import { BarnMark } from './icons/BarnMark'
@@ -30,15 +29,18 @@ export interface TaskGroups {
 
 export type TaskBoardFilter = 'all' | 'needsYou' | 'inProgress' | 'completed' | 'cancelled'
 
-const NEEDS_YOU = new Set<TaskStatus>(['proposed', 'waiting', 'failed'])
 const IN_PROGRESS = new Set<TaskStatus>(['queued', 'running'])
 
 /** Group tasks by the attention they need, keeping each group in store order. */
 export function groupTasks(tasks: Task[]): TaskGroups {
   const groups: TaskGroups = { needsYou: [], inProgress: [], recent: [] }
   for (const task of tasks) {
-    if (NEEDS_YOU.has(task.status)) groups.needsYou.push(task)
+    const needsPerson = task.status === 'proposed'
+      || task.status === 'failed'
+      || (task.status === 'waiting' && task.waitingReason !== 'approval')
+    if (needsPerson) groups.needsYou.push(task)
     else if (IN_PROGRESS.has(task.status)) groups.inProgress.push(task)
+    else if (task.status === 'waiting') groups.inProgress.push(task)
     else groups.recent.push(task)
   }
   return groups
@@ -46,7 +48,6 @@ export function groupTasks(tasks: Task[]): TaskGroups {
 
 export interface TaskCenterProps {
   tasks: Task[]
-  approvals: ApprovalRequest[]
   loading: boolean
   error?: string | undefined
   onOpenTask(task: Task): void
@@ -55,15 +56,12 @@ export interface TaskCenterProps {
 }
 
 /** Barn task workspace: a board of status columns with task cards. */
-export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRefresh, onError }: TaskCenterProps) {
+export function TaskCenter({ tasks, loading, error, onOpenTask, onRefresh, onError }: TaskCenterProps) {
   const { t, i18n } = useTranslation()
   const dateLocale = i18n.language === 'zh-CN' ? 'zh-CN' : 'en-US'
   const [busyTaskId, setBusyTaskId] = useState<string>()
   const [editingTaskId, setEditingTaskId] = useState<string>()
   const [draftPrompt, setDraftPrompt] = useState('')
-  const [connectorActions, setConnectorActions] = useState<ConnectorActionSummary[]>([])
-  const [busyApprovalId, setBusyApprovalId] = useState<string>()
-  const [busyConnectorActionId, setBusyConnectorActionId] = useState<string>()
   const [filter, setFilter] = useState<TaskBoardFilter>('all')
   const [filterOpen, setFilterOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -77,10 +75,7 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
   const groups = groupTasks(tasks)
   const completed = groups.recent.filter((task) => task.status === 'completed')
   const cancelled = groups.recent.filter((task) => task.status === 'cancelled')
-  const recentConnectorActions = connectorActions.filter((action) => action.status !== 'pending_approval')
-  const attentionConnectorActions = recentConnectorActions.filter((action) => action.status === 'unknown_effect')
-  const showConnectorActions = approvals.length > 0 || recentConnectorActions.length > 0
-  const needsYouCount = groups.needsYou.length + approvals.length + attentionConnectorActions.length
+  const needsYouCount = groups.needsYou.length
 
   useEffect(() => {
     if (editingTaskId !== undefined) editorRef.current?.focus()
@@ -109,24 +104,6 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [createOpen])
 
-  useEffect(() => {
-    let active = true
-    const load = async (): Promise<void> => {
-      try {
-        const actions = await window.barn.connectors.listActions()
-        if (active) setConnectorActions(actions)
-      } catch {
-        // Connector actions are auxiliary; task attention must remain usable if their status cannot load.
-      }
-    }
-    void load()
-    const timer = setInterval(() => void load(), 3_000)
-    return () => {
-      active = false
-      clearInterval(timer)
-    }
-  }, [])
-
   async function updateStatus(task: Task, status: TaskStatus): Promise<void> {
     setBusyTaskId(task.id)
     onError(undefined)
@@ -137,64 +114,6 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
       onError(errorMessage(reason))
     } finally {
       setBusyTaskId(undefined)
-    }
-  }
-
-  async function resolveApproval(task: Task, decision: 'approved' | 'denied'): Promise<void> {
-    if (task.approvalId === undefined) {
-      await updateStatus(task, decision === 'approved' ? 'queued' : 'cancelled')
-      return
-    }
-    setBusyTaskId(task.id)
-    onError(undefined)
-    try {
-      await window.barn.approvals.resolve(task.approvalId, decision)
-      if (decision === 'denied') setEditingTaskId(undefined)
-    } catch (reason) {
-      onError(errorMessage(reason))
-    } finally {
-      setBusyTaskId(undefined)
-    }
-  }
-
-  async function retryConnectorAction(action: ConnectorActionSummary): Promise<void> {
-    setBusyConnectorActionId(action.id)
-    onError(undefined)
-    try {
-      await window.barn.connectors.retryAction(action.id)
-      setConnectorActions(await window.barn.connectors.listActions())
-    } catch (reason) {
-      onError(errorMessage(reason))
-    } finally {
-      setBusyConnectorActionId(undefined)
-    }
-  }
-
-  async function cancelConnectorAction(action: ConnectorActionSummary): Promise<void> {
-    setBusyConnectorActionId(action.id)
-    onError(undefined)
-    try {
-      await window.barn.connectors.cancelAction(action.id)
-      setConnectorActions(await window.barn.connectors.listActions())
-    } catch (reason) {
-      onError(errorMessage(reason))
-    } finally {
-      setBusyConnectorActionId(undefined)
-    }
-  }
-
-  async function resolveConnectorApproval(approval: ApprovalRequest, decision: 'approved' | 'denied'): Promise<void> {
-    setBusyApprovalId(approval.id)
-    onError(undefined)
-    try {
-      await window.barn.approvals.resolve(approval.id, decision)
-      setTimeout(() => {
-        void window.barn.connectors.listActions().then(setConnectorActions).catch(() => undefined)
-      }, 500)
-    } catch (reason) {
-      onError(errorMessage(reason))
-    } finally {
-      setBusyApprovalId(undefined)
     }
   }
 
@@ -264,7 +183,7 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
     icon: ReactNode
     tasks: Task[]
   }> = []
-  if ((filter === 'all' && (needsYouCount > 0 || showConnectorActions)) || filter === 'needsYou') {
+  if ((filter === 'all' && needsYouCount > 0) || filter === 'needsYou') {
     visibleColumns.push({
       key: 'needsYou',
       title: t('tasks.needsYou'),
@@ -297,7 +216,7 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
     })
   }
 
-  const hasContent = tasks.length > 0 || approvals.length > 0 || connectorActions.length > 0
+  const hasContent = tasks.length > 0
   const showEmpty = !loading && !hasContent
 
   return (
@@ -390,22 +309,10 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
                   <span className={`task-column-icon task-column-icon-${column.key}`}>{column.icon}</span>
                   <h2 id={`task-column-${column.key}`}>{column.title}</h2>
                   <span className="task-column-count">
-                    {column.tasks.length + (column.key === 'needsYou' ? approvals.length + attentionConnectorActions.length : 0)}
+                    {column.tasks.length}
                   </span>
                 </header>
                 <div className="task-column-body">
-                  {column.key === 'needsYou' && showConnectorActions && (
-                    <ConnectorActionSection
-                      actions={connectorActions}
-                      approvals={approvals}
-                      busyApprovalId={busyApprovalId}
-                      busyActionId={busyConnectorActionId}
-                      dateLocale={dateLocale}
-                      onResolve={resolveConnectorApproval}
-                      onRetryAction={retryConnectorAction}
-                      onCancelAction={cancelConnectorAction}
-                    />
-                  )}
                   {column.tasks.map((task) => (
                     <TaskCard
                       busyTaskId={busyTaskId}
@@ -421,13 +328,12 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
                       onDraftPrompt={setDraftPrompt}
                       onEdit={editInstructions}
                       onOpenTask={onOpenTask}
-                      onResolveApproval={resolveApproval}
                       onSave={saveInstructions}
                       onStatus={updateStatus}
                       task={task}
                     />
                   ))}
-                  {column.tasks.length === 0 && !(column.key === 'needsYou' && showConnectorActions) && (
+                  {column.tasks.length === 0 && (
                     <p className="task-column-empty">{t('tasks.columnEmpty')}</p>
                   )}
                 </div>
@@ -501,74 +407,6 @@ export function TaskCenter({ tasks, approvals, loading, error, onOpenTask, onRef
   )
 }
 
-function ConnectorActionSection({
-  actions,
-  approvals,
-  busyApprovalId,
-  busyActionId,
-  dateLocale,
-  onResolve,
-  onRetryAction,
-  onCancelAction,
-}: {
-  actions: ConnectorActionSummary[]
-  approvals: ApprovalRequest[]
-  busyApprovalId?: string | undefined
-  busyActionId?: string | undefined
-  dateLocale: string
-  onResolve(approval: ApprovalRequest, decision: 'approved' | 'denied'): Promise<void>
-  onRetryAction(action: ConnectorActionSummary): Promise<void>
-  onCancelAction(action: ConnectorActionSummary): Promise<void>
-}) {
-  const { t } = useTranslation()
-  const recentActions = actions.filter((action) => action.status !== 'pending_approval')
-  if (approvals.length === 0 && recentActions.length === 0) return null
-  return (
-    <section className="connector-action-group" aria-labelledby="task-group-connector-actions">
-      <div className="task-column-subheading">
-        <h3 id="task-group-connector-actions">{t('tasks.connectorActions')}</h3>
-        <span>{approvals.length + recentActions.length}</span>
-      </div>
-      {approvals.map((approval) => {
-        const busy = busyApprovalId === approval.id
-        return (
-          <article className="task-row connector-action-card task-approval-card-row" key={approval.id}>
-            <TaskApprovalCard
-              approval={approval}
-              busy={busy}
-              onResolve={(decision) => void onResolve(approval, decision)}
-            />
-            <time dateTime={approval.createdAt}>{updatedLabel(approval.createdAt, dateLocale, t)}</time>
-          </article>
-        )
-      })}
-      {recentActions.map((action) => (
-        <article className="task-row connector-action-card" key={action.id}>
-          <div className="connector-action-card-heading">
-            <span className="task-card-title">{action.title}</span>
-            <span className={`task-status connector-action-status-${action.status}`}>
-              {t(`tasks.connectorActionStatus.${action.status}`)}
-            </span>
-          </div>
-          <p>{action.summary}</p>
-          {action.lastError !== undefined && <small className="connector-action-error">{action.lastError}</small>}
-          <time dateTime={action.updatedAt}>{updatedLabel(action.updatedAt, dateLocale, t)}</time>
-          {action.status === 'unknown_effect' && (
-            <div className="task-card-actions">
-              <Button className="task-action quiet" type="button" disabled={busyActionId === action.id} onClick={() => void onCancelAction(action)}>
-                {t('tasks.dismiss')}
-              </Button>
-              <Button className="task-action primary" type="button" disabled={busyActionId === action.id} onClick={() => void onRetryAction(action)}>
-                {t('tasks.retry')}
-              </Button>
-            </div>
-          )}
-        </article>
-      ))}
-    </section>
-  )
-}
-
 interface TaskCardProps {
   task: Task
   busyTaskId?: string | undefined
@@ -581,7 +419,6 @@ interface TaskCardProps {
   onCancelEdit(): void
   onSave(task: Task): Promise<void>
   onStatus(task: Task, status: TaskStatus): Promise<void>
-  onResolveApproval(task: Task, decision: 'approved' | 'denied'): Promise<void>
   onOpenTask(task: Task): void
 }
 
@@ -597,7 +434,6 @@ function TaskCard({
   onCancelEdit,
   onSave,
   onStatus,
-  onResolveApproval,
   onOpenTask,
 }: TaskCardProps) {
   const { t } = useTranslation()
@@ -626,7 +462,10 @@ function TaskCard({
           <span className="task-card-title">{task.title}</span>
         </span>
         <span className={`task-status task-status-${task.status}`}>{t(`tasks.status.${task.status}`)}</span>
-        {(NEEDS_YOU.has(task.status) || task.status === 'cancelled') && (
+        {((task.status === 'waiting' && task.waitingReason !== 'approval')
+          || task.status === 'proposed'
+          || task.status === 'failed'
+          || task.status === 'cancelled') && (
           <span className="task-card-detail">{detail}</span>
         )}
         <span className="task-card-agent">
@@ -655,11 +494,6 @@ function TaskCard({
               {t('tasks.run')}
             </Button>
           )}
-          {task.status === 'waiting' && task.waitingReason === 'approval' && (
-            <Button className="task-action primary" type="button" disabled={busy} onClick={() => void onResolveApproval(task, 'approved')}>
-              {t('tasks.approve')}
-            </Button>
-          )}
           {task.status === 'waiting' && task.waitingReason === 'review' && (
             <Button className="task-action primary" type="button" disabled={busy} onClick={() => void onStatus(task, 'completed')}>
               {t('tasks.markComplete')}
@@ -675,8 +509,8 @@ function TaskCard({
               {t('tasks.addInstructions')}
             </Button>
           )}
-          {(task.status === 'proposed' || task.status === 'waiting' || task.status === 'failed') && (
-            <Button className="task-action quiet" type="button" disabled={busy} onClick={() => void (task.approvalId === undefined ? onStatus(task, 'cancelled') : onResolveApproval(task, 'denied'))}>
+          {(task.status === 'proposed' || (task.status === 'waiting' && task.waitingReason !== 'approval') || task.status === 'failed') && (
+            <Button className="task-action quiet" type="button" disabled={busy} onClick={() => void onStatus(task, 'cancelled')}>
               {t('tasks.dismiss')}
             </Button>
           )}

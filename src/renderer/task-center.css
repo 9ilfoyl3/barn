@@ -307,19 +307,8 @@
 }
 
 .task-card-card + .task-card-card,
-.task-column-subheading + .task-card-card,
-.connector-action-card + .task-card-card {
+.task-column-subheading + .task-card-card {
   margin-top: 10px;
-}
-
-.task-approval-card-row {
-  padding: 10px;
-}
-
-.task-approval-card-row > time {
-  display: block;
-  margin-top: 6px;
-  padding-left: 2px;
 }
 
 .task-card-card:hover {
@@ -569,109 +558,6 @@
 .task-status-cancelled {
   background: var(--panel-raised);
   color: var(--text-faint);
-}
-
-.task-column-subheading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 1px 2px 8px;
-  color: var(--text-faint);
-}
-
-.task-column-subheading h3 {
-  margin: 0;
-  color: var(--text-faint);
-  font-size: 10px;
-  font-weight: 560;
-}
-
-.task-column-subheading span {
-  font-size: 9px;
-}
-
-.connector-action-group {
-  display: grid;
-  margin-bottom: 12px;
-}
-
-.connector-action-card {
-  display: grid;
-  gap: 6px;
-  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  border-radius: 11px;
-  background: var(--panel);
-  padding: 12px 14px;
-}
-
-.connector-action-card + .connector-action-card {
-  margin-top: 8px;
-}
-
-.connector-action-card-heading {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.connector-action-card-heading .task-card-title {
-  font-size: 12px;
-}
-
-.connector-action-card p {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.connector-action-card time {
-  color: var(--text-faint);
-  font-size: 10px;
-}
-
-.connector-action-details,
-.connector-action-error {
-  display: block;
-  color: var(--text-faint);
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.connector-action-error {
-  color: var(--danger);
-  font-family: inherit;
-}
-
-.connector-action-status-queued,
-.connector-action-status-running {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.connector-action-status-succeeded {
-  background: color-mix(in srgb, var(--green) 11%, transparent);
-  color: var(--green);
-}
-
-.connector-action-status-failed {
-  background: color-mix(in srgb, var(--danger) 11%, transparent);
-  color: var(--danger);
-}
-
-.connector-action-status-cancelled {
-  background: var(--panel-raised);
-  color: var(--text-faint);
-}
-
-.connector-action-status-unknown_effect {
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
-  color: var(--warning);
 }
 
 .task-instructions {
