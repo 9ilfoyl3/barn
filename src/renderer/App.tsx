@@ -25,6 +25,8 @@ import {
   type SessionLiveEvent,
   type RouterRequest,
   type RoutineNotification,
+  type RoutineNotificationCursor,
+  type RoutineNotificationPage,
   type SessionSummary,
   type SkillSummary,
   type Task,
@@ -38,6 +40,7 @@ import { completeHomeTour, createHomeTour, readPendingHomeTour } from './home-to
 import { PluginsPage } from './PluginsPage'
 import { SettingsPage, type SettingsSectionKey } from './SettingsPage'
 import { AppToaster, useErrorToast } from './notifications'
+import { formatRoutineQuote, mergeRoutineNotifications } from './routine-format'
 import PromptBar from './components/PromptBar'
 import { BrowserPanel, type BrowserQuickAction } from './BrowserPanel'
 import { UtilityPanel, type UtilityTab, type UtilityTabType } from './UtilityPanel'
@@ -95,6 +98,7 @@ const DEFAULT_BROWSER_PANE_WIDTH = 680
 const BROWSER_PANE_LIMITS = { min: 420, max: 860, minMain: 300 }
 
 const DEFAULT_USER_NAME = 'Friend'
+const ROUTINE_PAGE_SIZE = 20
 
 function userInitial(name: string): string {
   const trimmed = name.trim()
@@ -202,6 +206,14 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskProgress, setTaskProgress] = useState<Record<string, TaskProgressSnapshot>>({})
   const [routineNotifications, setRoutineNotifications] = useState<RoutineNotification[]>([])
+  const [routineTotal, setRoutineTotal] = useState(0)
+  const [routineHasMore, setRoutineHasMore] = useState(false)
+  const [routineLoadingMore, setRoutineLoadingMore] = useState(false)
+  const routineCursorRef = useRef<RoutineNotificationCursor | undefined>(undefined)
+  const routineKnownIdsRef = useRef(new Set<string>())
+  const routineHasMoreRef = useRef(false)
+  const routineLoadingRef = useRef(false)
+  const routineTotalVersionRef = useRef(0)
   const [tasksLoading, setTasksLoading] = useState(true)
   const [taskError, setTaskError] = useState<string>()
   const [acknowledgedRoutineIds, setAcknowledgedRoutineIds] = useState(readAcknowledgedRoutineIds)
@@ -332,6 +344,47 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     setConversationFades((current) => current.top === next.top && current.bottom === next.bottom ? current : next)
   }, [])
 
+  const loadRoutinePage = useCallback(async (options: { resetCursor?: boolean } = {}): Promise<void> => {
+    if (routineLoadingRef.current || (options.resetCursor !== true && !routineHasMoreRef.current)) return
+    routineLoadingRef.current = true
+    setRoutineLoadingMore(true)
+    const totalVersion = routineTotalVersionRef.current
+    try {
+      const before = options.resetCursor === true ? undefined : routineCursorRef.current
+      const value: unknown = await window.barn.routines.list({
+        limit: ROUTINE_PAGE_SIZE,
+        ...(before === undefined ? {} : { before }),
+      })
+      // The dev renderer can hot-reload ahead of the preload/main process.
+      // Accept the old array response until the app is restarted.
+      const page: RoutineNotificationPage = Array.isArray(value)
+        ? { items: value as RoutineNotification[], total: value.length }
+        : value as RoutineNotificationPage
+      for (const notification of page.items) routineKnownIdsRef.current.add(notification.id)
+      setRoutineNotifications((current) => mergeRoutineNotifications(current, page.items))
+      const last = page.items.at(-1)
+      if (last !== undefined && (!options.resetCursor || routineCursorRef.current === undefined)) {
+        routineCursorRef.current = { createdAt: last.createdAt, id: last.id }
+      }
+      if (routineTotalVersionRef.current === totalVersion) setRoutineTotal(page.total)
+      const hasMore = page.items.length === ROUTINE_PAGE_SIZE || routineKnownIdsRef.current.size < page.total
+      routineHasMoreRef.current = hasMore
+      setRoutineHasMore(hasMore)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    } finally {
+      routineLoadingRef.current = false
+      setRoutineLoadingMore(false)
+    }
+  }, [t])
+
+  function removeRoutineNotification(routineId: string): void {
+    if (routineKnownIdsRef.current.delete(routineId)) {
+      setRoutineTotal((current) => Math.max(0, current - 1))
+    }
+    setRoutineNotifications((current) => current.filter((notification) => notification.id !== routineId))
+  }
+
   useEffect(() => {
     let active = true
     void window.barn.models.getConfiguredModels()
@@ -370,14 +423,23 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       .then((value) => setTaskProgress(Object.fromEntries(value.map((progress) => [progress.taskId, progress]))))
       .catch(() => undefined)
     const unsubscribeTasks = window.barn.tasks.onEvent(handleTaskEvent)
-    void window.barn.routines.list()
-      .then(setRoutineNotifications)
-      .catch((reason: unknown) => setError(errorMessage(reason, t)))
     const unsubscribeRoutines = window.barn.routines.onEvent((event) => {
-      setRoutineNotifications((current) => event.type === 'routine.created'
-        ? [event.notification, ...current.filter((notification) => notification.id !== event.notification.id)]
-        : current.filter((notification) => notification.id !== event.notification.id))
+      routineTotalVersionRef.current++
+      setRoutineTotal((current) => event.total ?? (
+        event.type === 'routine.created' ? current + 1 : Math.max(0, current - 1)
+      ))
+      if (event.type === 'routine.created') {
+        routineKnownIdsRef.current.add(event.notification.id)
+        setRoutineNotifications((current) => [
+          event.notification,
+          ...current.filter((notification) => notification.id !== event.notification.id),
+        ])
+        return
+      }
+      routineKnownIdsRef.current.delete(event.notification.id)
+      setRoutineNotifications((current) => current.filter((notification) => notification.id !== event.notification.id))
     })
+    void loadRoutinePage({ resetCursor: true })
     const unsubscribeThread = window.barn.threads.onEvent((event) => {
       setThreadMessages((current) => upsertVisibleMessage(current, event.message))
     })
@@ -802,7 +864,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   function acknowledgeRoutine(routineId: string): void {
     if (routineNotifications.some((notification) => notification.id === routineId)) {
       void window.barn.routines.acknowledge(routineId)
-        .then(() => setRoutineNotifications((current) => current.filter((notification) => notification.id !== routineId)))
+        .then(() => removeRoutineNotification(routineId))
         .catch((reason: unknown) => setError(errorMessage(reason, t)))
       return
     }
@@ -865,12 +927,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   async function refreshTasks(): Promise<void> {
     setTasksLoading(true)
     try {
-      const [nextTasks, nextRoutines] = await Promise.all([
-        window.barn.tasks.list(),
-        window.barn.routines.list(),
-      ])
+      const nextTasks = await window.barn.tasks.list()
       setTasks(nextTasks)
-      setRoutineNotifications(nextRoutines)
+      await loadRoutinePage({ resetCursor: true })
       setTaskError(undefined)
     } catch (reason) {
       setTaskError(errorMessage(reason, t))
@@ -1140,15 +1199,19 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     ...routineNotifications.map((notification) => ({
       id: notification.id,
       title: notification.title,
-      quote: notification.quote,
+      quote: formatRoutineQuote(notification.quote),
       sourceLabel: notification.sourceLabel,
       provider: notification.provider,
       deliveredAt: notification.createdAt,
     })),
     ...routineMessages,
-  ].toSorted((left, right) => (right.deliveredAt ?? '').localeCompare(left.deliveredAt ?? '')).slice(0, 20)
+  ].toSorted((left, right) => (right.deliveredAt ?? '').localeCompare(left.deliveredAt ?? ''))
   const workTasks = tasks.filter((task) => task.kind !== 'reminder')
-  const needsYouCount = workTasks.filter((task) => ['proposed', 'waiting', 'failed'].includes(task.status)).length
+  const needsYouCount = workTasks.filter((task) => (
+    task.status === 'proposed'
+    || task.status === 'failed'
+    || (task.status === 'waiting' && task.waitingReason !== 'approval')
+  )).length
   const messageActivity = resolveMessageActivity(routerRequests, tasks, pending)
   const progressClock = useProgressClock(messageActivity?.kind === 'task')
   const activeProgress = messageActivity?.kind === 'task' ? taskProgress[messageActivity.task.id] : undefined
@@ -1575,9 +1638,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                 <div className="today-home-column" data-tour="routines">
                   <TodayPanel
                     routines={routines}
+                    totalCount={routineTotal + routineMessages.length}
+                    hasMore={routineHasMore}
+                    loadingMore={routineLoadingMore}
                     userName={userName}
                     onAcknowledgeRoutine={acknowledgeRoutine}
                     onConnectSources={() => setView('plugins')}
+                    onLoadMore={() => void loadRoutinePage()}
                     onOpenRoutine={openRoutine}
                     onRefresh={() => void refreshTasks()}
                   />
@@ -1608,9 +1675,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                         return (
                           <article className="task-result-notice" data-message-key={message.key} key={message.key}>
                             <span className="task-result-label">
-                              {task?.status === 'waiting' && task.waitingReason === 'approval'
-                                ? t('approvals.taskLabel', { title: task.title })
-                                : t('tasks.taskResultFor', { title: task?.title ?? t('tasks.title') })}
+                              {t('tasks.taskResultFor', { title: task?.title ?? t('tasks.title') })}
                             </span>
                             <MessageBubble
                               aria-label={t('conversation.barnMessage')}
