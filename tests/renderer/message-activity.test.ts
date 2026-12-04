@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RouterRequest, Task, TaskStatus } from '../../src/shared/models'
-import { resolveMessageActivity } from '../../src/renderer/message-activity'
+import { isExecutingTask, resolveMessageActivity } from '../../src/renderer/message-activity'
 
 function task(id: string, status: TaskStatus, overrides: Partial<Task> = {}): Task {
   return {
@@ -81,5 +81,33 @@ describe('resolveMessageActivity', () => {
 
   it('shows query activity while the Router is pending before request state arrives', () => {
     expect(resolveMessageActivity([], [], true)).toMatchObject({ kind: 'query', id: 'query:pending' })
+  })
+})
+
+describe('isExecutingTask', () => {
+  it('keeps only running tasks and due queued tasks in the executing plan', () => {
+    const now = Date.parse('2026-12-04T08:00:00.000Z')
+    const tasks = [
+      task('running', 'running'),
+      task('queued', 'queued'),
+      task('future', 'queued', { scheduledFor: '2026-12-04T09:00:00.000Z' }),
+      task('waiting', 'waiting'),
+      task('completed', 'completed'),
+      task('failed', 'failed'),
+      task('cancelled', 'cancelled'),
+    ]
+
+    expect(tasks.filter((candidate) => isExecutingTask(candidate, now)).map((candidate) => candidate.id))
+      .toEqual(['running', 'queued'])
+  })
+
+  it('returns no executing plan after every task has finished', () => {
+    const finished = [
+      task('completed', 'completed'),
+      task('failed', 'failed'),
+      task('cancelled', 'cancelled'),
+    ]
+
+    expect(finished.filter((candidate) => isExecutingTask(candidate))).toEqual([])
   })
 })

@@ -2,17 +2,17 @@
 
 .conversation-task-cards {
   display: grid;
-  width: min(100%, 620px);
+  width: 100%;
   gap: 6px;
 }
 
 .conversation-task-tilt {
-  width: min(100%, 620px);
+  width: 100%;
 }
 
 .conversation-task-card {
   display: grid;
-  width: min(100%, 620px);
+  width: 100%;
   grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
