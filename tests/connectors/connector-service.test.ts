@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { DINGTALK_CONNECTOR, EMAIL_CONNECTOR } from '../../src/main/connectors/catalog'
+import { DINGTALK_CONNECTOR, EMAIL_CONNECTOR, GITHUB_CONNECTOR } from '../../src/main/connectors/catalog'
 import { ConnectorCredentialStore } from '../../src/main/connectors/connector-credentials'
 import { ConnectorService } from '../../src/main/connectors/connector-service'
 import { DingTalkConnectorAdapter } from '../../src/main/connectors/dingtalk-adapter'
@@ -182,6 +182,42 @@ describe('ConnectorService', () => {
     expect(h.service.listActions()).toEqual([
       expect.objectContaining({ title: 'Send mail', status: 'pending_approval', attempts: 0 }),
     ])
+    h.sessions.close()
+  })
+
+  it('uses capability approval metadata for connector-specific effect cards', async () => {
+    const h = await harness({
+      definition: GITHUB_CONNECTOR,
+      config: {},
+      credentials: { token: 'github_pat_test' },
+      name: 'GitHub',
+    })
+    const result = await h.service.call({
+      connectorId: h.connector.id,
+      capability: 'github.addCollaborator',
+      arguments: {
+        owner: 'acme',
+        repo: 'widgets',
+        username: 'maya',
+        permission: 'push',
+      },
+    }, { sessionId: 'session-1' })
+
+    expect(result).toMatchObject({ kind: 'action', status: 'pending_approval' })
+    expect(h.enqueued[0]).toMatchObject({
+      title: 'Grant repository access',
+      summary: 'GitHub: Review this GitHub invitation before it is sent.',
+      details: [
+        'Repository: acme/widgets',
+        'User: @maya',
+        'Role: push',
+        '',
+        'Write access is represented as “push” by the GitHub API. The invitation takes effect after the person accepts it.',
+      ].join('\n'),
+      permissionKind: 'external-write',
+      payload: expect.objectContaining({ capability: 'github.addCollaborator' }),
+    })
+    expect(h.adapter.call).not.toHaveBeenCalled()
     h.sessions.close()
   })
 

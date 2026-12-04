@@ -194,6 +194,9 @@ test('configures and removes a GitHub token connector', async () => {
         'github.getPullRequest',
         'github.createIssue',
         'github.comment',
+        'github.getCollaboratorPermission',
+        'github.listRepositoryInvitations',
+        'github.addCollaborator',
       ],
     }])
     await page.waitForTimeout(500)

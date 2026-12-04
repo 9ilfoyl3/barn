@@ -162,7 +162,6 @@ export interface ConnectorApprovalDefinition {
   summary?: string
   detailsTemplate?: string
 }
-
 export interface ConnectorDefinition {
   kind: string
   name: string
