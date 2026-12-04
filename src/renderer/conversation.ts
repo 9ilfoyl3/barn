@@ -7,6 +7,7 @@ import type {
   VisibleResultCard,
   VisibleResultCardKind,
   VisibleTaskRef,
+  VisibleFileChange,
 } from '../shared/models'
 import { attachmentDisplayName } from '../shared/attachments'
 
@@ -16,6 +17,7 @@ export interface ToolCallView {
   arguments: string
   status: 'running' | 'success' | 'error'
   output?: string
+  details?: unknown
 }
 
 export type ConversationPart =
@@ -39,6 +41,7 @@ export interface ChatMessage {
   routinePrompt?: string
   routineRecurrence?: RoutineRecurrence
   taskResult?: boolean
+  fileChanges?: VisibleFileChange[]
   createdAt?: string
 }
 
@@ -187,6 +190,7 @@ export function applyLiveEvent(
           tool: {
             ...part.tool,
             status: event.isError ? 'error' : 'success',
+            ...(event.details === undefined ? {} : { details: event.details }),
           },
         }
       : part)
@@ -224,6 +228,7 @@ export function messagesFromEvents(events: SessionTimelineEvent[]): ChatMessage[
       if (part?.type === 'tool') {
         part.tool.status = message.isError === true ? 'error' : 'success'
         part.tool.output = contentText(message.content)
+        if (message.details !== undefined) part.tool.details = message.details
       }
       continue
     }
@@ -372,6 +377,39 @@ function splitLegacyAttachments(value: string): {
   return attachments.length === 0 ? { text: value, attachments: [] } : { text, attachments }
 }
 
+function visibleFileChanges(value: unknown): VisibleFileChange[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry): VisibleFileChange[] => {
+    if (!isRecord(entry)) return []
+    if (typeof entry.path !== 'string' || typeof entry.displayPath !== 'string') return []
+    return [{
+      path: entry.path,
+      displayPath: entry.displayPath,
+      additions: nonNegativeNumber(entry.additions),
+      deletions: nonNegativeNumber(entry.deletions),
+      lines: visibleDiffLines(entry.lines),
+      changeIds: Array.isArray(entry.changeIds)
+        ? entry.changeIds.filter((id): id is string => typeof id === 'string')
+        : [],
+    }]
+  })
+}
+
+function visibleDiffLines(value: unknown): VisibleFileChange['lines'] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry): VisibleFileChange['lines'] => {
+    if (!isRecord(entry) || typeof entry.text !== 'string') return []
+    return [{
+      text: entry.text,
+      tone: entry.tone === 'add' || entry.tone === 'del' ? entry.tone : 'context',
+    }]
+  })
+}
+
+function nonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+}
+
 function visibleActorRole(value: unknown): ChatMessage['actorRole'] {
   return value === 'router' || value === 'worker' ? value : undefined
 }
@@ -393,6 +431,7 @@ export function chatMessagesFromThread(messages: VisibleMessage[]): ChatMessage[
     const taskRefs = parseVisibleTaskRefs(message.metadata.taskRefs)
     const actorRole = visibleActorRole(message.metadata.actorRole)
     const taskResult = message.metadata.taskResult === true
+    const fileChanges = visibleFileChanges(message.metadata.fileChanges)
     const routerError = message.metadata.routerError === true
     const routineDelivery = message.metadata.routineDelivery === true
     const routineTitle = typeof message.metadata.routineTitle === 'string' ? message.metadata.routineTitle : undefined
@@ -412,6 +451,7 @@ export function chatMessagesFromThread(messages: VisibleMessage[]): ChatMessage[
       ...(taskId === undefined ? {} : { taskId }),
       ...(taskRefs.length === 0 ? {} : { taskRefs }),
       ...(taskResult ? { taskResult: true } : {}),
+      ...(fileChanges.length === 0 ? {} : { fileChanges }),
       ...(routineDelivery ? { routineDelivery: true } : {}),
       ...(routineTitle === undefined ? {} : { routineTitle }),
       ...(routinePrompt === undefined ? {} : { routinePrompt }),

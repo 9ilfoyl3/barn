@@ -2,11 +2,14 @@ import { Children, isValidElement, useEffect, useState, type ComponentProps, typ
 import { useTranslation } from 'react-i18next'
 import { Streamdown, type Components, type ExtraProps } from 'streamdown'
 import CodeBlock from '@/components/beautiful-ui/original/primitives/CodeBlock'
+import { ChangedFilesCard } from './ChangedFilesCard'
+import { changedFilesFromTools } from './changed-files'
 import ToolChips, { type ToolStep } from '@/components/beautiful-ui/original/primitives/ToolChips'
 import { ThinkingIndicator, type ThinkingState } from '@/components/agents-ui/agent-thinking-indicator'
 import {
   groupConversationParts,
   type ChatMessage,
+  type ConversationDisplayPart,
   type ConversationPart,
   type ToolCallView,
 } from './conversation'
@@ -306,9 +309,23 @@ export function ConversationParts({
   keyPrefix: string
 }) {
   const displayParts = groupConversationParts(parts)
+  const changedFiles = role === 'assistant'
+    ? changedFilesFromTools(parts.flatMap((part) => part.type === 'tool' ? [part.tool] : []))
+    : []
+  const visibleParts: ConversationDisplayPart[] = []
+  for (const part of displayParts) {
+    if (part.type !== 'tool-group' || changedFiles.length === 0) {
+      visibleParts.push(part)
+      continue
+    }
+    const tools = part.tools.filter((tool) => (
+      tool.status !== 'success' || (tool.name !== 'edit_file' && tool.name !== 'write_file')
+    ))
+    if (tools.length > 0) visibleParts.push({ ...part, tools })
+  }
   return (
     <div className="conversation-parts">
-      {displayParts.map((part, index) => {
+      {visibleParts.map((part, index) => {
         if (part.type === 'thinking') {
           return <ThinkingBlock key={`${keyPrefix}:thinking:${index}`} part={part} />
         }
@@ -344,6 +361,11 @@ export function ConversationParts({
           </div>
         )
       })}
+      {changedFiles.length > 0 && (
+        <div className="conversation-part conversation-changed-files" data-part="changed-files">
+          <ChangedFilesCard files={changedFiles} />
+        </div>
+      )}
     </div>
   )
 }

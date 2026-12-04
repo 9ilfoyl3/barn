@@ -8,6 +8,7 @@ import type {
   TaskProgressPhase,
   TaskProgressSnapshot,
   TaskResultEnvelope,
+  VisibleFileChange,
 } from '../../shared/models'
 import type { ActionStatus } from '../actions/types'
 import type { SessionStore } from '../session/session-store'
@@ -761,6 +762,7 @@ ${intentFailure}`,
     if (task === undefined || result.summary.trim().length === 0) return
     const routerRequestId = this.routerRequestIdForTask(taskId)
     const fileArtifacts = fileArtifactsForSession(this.sessions, sessionId)
+    const fileChanges = fileChangesForSession(this.sessions, sessionId)
     const primaryFileArtifact = fileArtifacts.at(-1)
     const resultCard = primaryFileArtifact === undefined
       ? undefined
@@ -785,6 +787,7 @@ ${intentFailure}`,
         sessionId,
         taskResult: true,
         taskOutcome: result.outcome,
+        ...(fileChanges.length === 0 ? {} : { fileChanges }),
         ...(resultCard === undefined ? {} : { resultCard }),
         ...(pendingEffect ? { taskPendingEffect: true } : {}),
         ...(sessionEventId === undefined ? {} : { sessionEventId }),
@@ -892,6 +895,61 @@ function taskArtifacts(task: Task | undefined, fileArtifacts: readonly FileArtif
   const artifacts = fileArtifacts.map((artifact) => `file:${artifact.path}`)
   if (task?.workingDirectory === undefined) return artifacts
   return [`workspace:${task.workingDirectory}`, ...artifacts]
+}
+
+const MAX_PROJECTED_DIFF_LINES = 600
+
+export function fileChangesForSession(
+  sessions: Pick<SessionStore, 'read'>,
+  sessionId: string,
+): VisibleFileChange[] {
+  const byPath = new Map<string, VisibleFileChange>()
+  for (const event of sessions.read(sessionId)) {
+    if (event.type !== 'agent.message' || !isRecord(event.data) || !isRecord(event.data.message)) continue
+    const message = event.data.message
+    if (message.role !== 'toolResult' || !isRecord(message.details)) continue
+    const changes = message.details.changes
+    if (!Array.isArray(changes)) continue
+    for (const entry of changes) {
+      if (!isRecord(entry) || typeof entry.path !== 'string') continue
+      const displayPath = typeof entry.displayPath === 'string' ? entry.displayPath : entry.path
+      const lines = visibleDiffLines(entry.lines)
+      const current = byPath.get(entry.path)
+      if (current === undefined) {
+        byPath.set(entry.path, {
+          path: entry.path,
+          displayPath,
+          additions: nonNegativeNumber(entry.additions),
+          deletions: nonNegativeNumber(entry.deletions),
+          lines: lines.slice(0, MAX_PROJECTED_DIFF_LINES),
+          changeIds: typeof entry.changeId === 'string' ? [entry.changeId] : [],
+        })
+        continue
+      }
+      current.additions += nonNegativeNumber(entry.additions)
+      current.deletions += nonNegativeNumber(entry.deletions)
+      if (current.lines.length > 0 && lines.length > 0) current.lines.push({ text: '⋯', tone: 'context' })
+      const remaining = MAX_PROJECTED_DIFF_LINES - current.lines.length
+      if (remaining > 0) current.lines.push(...lines.slice(0, remaining))
+      if (typeof entry.changeId === 'string') current.changeIds.push(entry.changeId)
+    }
+  }
+  return [...byPath.values()]
+}
+
+function visibleDiffLines(value: unknown): VisibleFileChange['lines'] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry): VisibleFileChange['lines'] => {
+    if (!isRecord(entry) || typeof entry.text !== 'string') return []
+    return [{
+      text: entry.text,
+      tone: entry.tone === 'add' || entry.tone === 'del' ? entry.tone : 'context',
+    }]
+  })
+}
+
+function nonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
 }
 
 export function fileArtifactsForSession(

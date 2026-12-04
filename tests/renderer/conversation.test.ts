@@ -382,6 +382,44 @@ describe('conversation timeline', () => {
     expect(messages[0]?.attachments).toEqual([{ name: 'plan.pdf', path: 'plan.pdf', size: 0 }])
   })
 
+  it('projects task-result file changes into the main conversation', () => {
+    const messages = chatMessagesFromThread([{
+      id: 'task-result',
+      threadId: 'thread',
+      seq: 1,
+      role: 'assistant',
+      content: 'Updated the notes.',
+      metadata: {
+        taskId: 'task-1',
+        taskResult: true,
+        fileChanges: [{
+          path: '/workspace/notes.txt',
+          displayPath: 'notes.txt',
+          additions: 2,
+          deletions: 1,
+          changeIds: ['undo-1'],
+          lines: [
+            { text: 'old', tone: 'del' },
+            { text: 'new', tone: 'add' },
+          ],
+        }],
+      },
+      sourceRefs: ['task:task-1'],
+      createdAt: '2026-12-04T00:00:00.000Z',
+    }])
+
+    expect(messages[0]?.fileChanges).toEqual([{
+      path: '/workspace/notes.txt',
+      displayPath: 'notes.txt',
+      additions: 2,
+      deletions: 1,
+      changeIds: ['undo-1'],
+      lines: [
+        { text: 'old', tone: 'del' },
+        { text: 'new', tone: 'add' },
+      ],
+    }])
+  })
 })
 
 function timelineEvent(eventId: string, seq: number, data: unknown): SessionTimelineEvent {
