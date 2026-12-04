@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   KeyRound,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -363,28 +364,43 @@ export function ModelSettings({ snapshot, onSnapshot }: ModelSettingsProps) {
               </div>
             ) : configuredModels.map((model) => {
               const active = model.providerId === snapshot?.defaultModel?.providerId && model.id === snapshot?.defaultModel?.modelId
+              const provider = providers.find((entry) => entry.id === model.providerId)
               return (
                 <div className="model-library-row" key={`${model.providerId}:${model.id}`}>
-                  <ProviderIcon providerId={model.providerId} name={providers.find((provider) => provider.id === model.providerId)?.name ?? model.providerId} size={30} />
+                  <ProviderIcon providerId={model.providerId} name={provider?.name ?? model.providerId} size={30} />
                   <div>
                     <strong>{model.name}</strong>
-                    <p>{providers.find((provider) => provider.id === model.providerId)?.name ?? model.providerId}</p>
+                    <p>{provider?.name ?? model.providerId}</p>
                   </div>
                   <span className="model-library-facts">{formatContext(model.contextWindow)}</span>
-                  {active
-                    ? <span className="model-default-badge"><Check size={13} aria-hidden="true" />{t('settings.defaultModel')}</span>
-                    : (
+                  <div className="model-library-actions">
+                    {active
+                      ? <span className="model-default-badge"><Check size={13} aria-hidden="true" />{t('settings.defaultModel')}</span>
+                      : (
+                        <Button
+                          className="settings-action-button"
+                          type="button"
+                          disabled={busy}
+                          state={busyAction === 'default' ? 'loading' : 'idle'}
+                          loadingText={t('settings.useModel')}
+                          onClick={() => void chooseDefault(model)}
+                        >
+                          {t('settings.useModel')}
+                        </Button>
+                      )}
+                    {provider !== undefined && (
                       <Button
-                        className="settings-action-button"
+                        className="settings-action-button model-edit-button"
                         type="button"
                         disabled={busy}
-                        state={busyAction === 'default' ? 'loading' : 'idle'}
-                        loadingText={t('settings.useModel')}
-                        onClick={() => void chooseDefault(model)}
+                        aria-label={`${t('settings.editModelConfig')}: ${model.name}`}
+                        onClick={() => openProvider(provider)}
                       >
-                        {t('settings.useModel')}
+                        <Pencil size={13} aria-hidden="true" />
+                        {t('settings.editModelConfig')}
                       </Button>
                     )}
+                  </div>
                 </div>
               )
             })}
