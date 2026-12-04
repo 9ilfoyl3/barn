@@ -152,9 +152,17 @@ export interface ConnectorCapabilityDefinition {
   description: string
   risk: 'read' | 'external-write'
   requiresApproval?: boolean
+  approval?: ConnectorApprovalDefinition
   inputSchema?: unknown
 }
 
+
+/** Optional human-readable framing for approval-backed connector effects. */
+export interface ConnectorApprovalDefinition {
+  title?: string
+  summary?: string
+  detailsTemplate?: string
+}
 export interface ConnectorDefinition {
   kind: string
   name: string

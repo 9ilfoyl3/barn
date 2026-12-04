@@ -308,13 +308,14 @@ export class ConnectorService {
     }
 
     const actions = this.requireActions()
+    const approval = approvalPresentation(record, capability, input.arguments)
     const action = actions.enqueue({
       kind: 'connector.effect',
       idempotencyKey: effectIdempotencyKey(record.id, capability.id, input.arguments, context.sessionId),
       permissionKind: 'external-write',
-      title: capability.name,
-      summary: `${record.name}: ${capability.description}`,
-      details: summarizeConnectorArguments(input.arguments),
+      title: approval.title,
+      summary: approval.summary,
+      details: approval.details,
       ...(context.taskId === undefined ? {} : { taskId: context.taskId }),
       payload: {
         connectorId: record.id,
@@ -488,6 +489,44 @@ function effectIdempotencyKey(
 function summarizeConnectorArguments(args: Record<string, unknown>): string {
   const summary = JSON.stringify(args)
   return summary.length <= 2_000 ? summary : `${summary.slice(0, 2_000)}…`
+}
+
+function approvalPresentation(
+  record: ConnectorRecord,
+  capability: ConnectorCapabilityDefinition,
+  args: Record<string, unknown>,
+): { title: string; summary: string; details: string } {
+  return {
+    title: capability.approval?.title ?? capability.name,
+    summary: capability.approval?.summary === undefined
+      ? `${record.name}: ${capability.description}`
+      : `${record.name}: ${capability.approval.summary}`,
+    details: capability.approval?.detailsTemplate === undefined
+      ? summarizeConnectorArguments(args)
+      : renderApprovalTemplate(capability.approval.detailsTemplate, args, record.name),
+  }
+}
+
+function renderApprovalTemplate(template: string, args: Record<string, unknown>, connectorName: string): string {
+  const rendered = template.replace(/\{([^{}]+)\}/g, (_match, path: string) => {
+    const value = path === 'connector' ? connectorName : readArgumentPath(args, path)
+    if (value === undefined || value === null || value === '') return '—'
+    return typeof value === 'string' ? value : JSON.stringify(value)
+  })
+  return rendered.length <= 2_000 ? rendered : `${rendered.slice(0, 2_000)}…`
+}
+
+function readArgumentPath(args: Record<string, unknown>, path: string): unknown {
+  let current: unknown = args
+  for (const part of path.split('.')) {
+    if (!isRecord(current)) return undefined
+    current = current[part]
+  }
+  return current
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function errorMessage(error: unknown): string {
