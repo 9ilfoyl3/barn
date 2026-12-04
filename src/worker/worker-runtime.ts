@@ -566,7 +566,7 @@ function createTools(
     tool('memory_forget', 'Forget Memory', 'Archive a specific memory entry by id.', Type.Object({
       id: Type.String({ format: 'uuid' }),
     }), executeTool),
-    tool('shell', 'Shell', 'Run a command in the local sandbox. Network is denied. Use this to inspect or convert arbitrary file formats.', Type.Object({
+    tool('shell', 'Shell', 'Run a command in the local sandbox. Network is denied. Do not use LibreOffice or soffice for DOCX, PPTX, or XLSX work; use the structured office_* tools instead.', Type.Object({
       command: Type.String({ minLength: 1, maxLength: 20_000 }),
       cwd: Type.Optional(Type.String()),
       timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: 300_000 })),
