@@ -36,6 +36,8 @@ The existing automation settings remain the fallback mode for sources without a 
 
 A connector's previous call error is health, not configuration. Source passes retry an `error` connector on the source's normal cadence instead of stopping every watch until a person tests it by hand; only disabled or needs-setup connectors are skipped. A first pass records the newest bounded sample for display but sets the cursor from the whole read, so a read larger than one batch cannot turn baseline events into work on the next pass. Later GitHub passes use an updated-at cursor and process a bounded backlog oldest-first; DingTalk's message cursor ignores todo activity. Network or power resume kicks connector polling with the other local sources.
 
+A restart or a source idle gap longer than thirty minutes (or twice its poll interval) is a catch-up boundary: missed events are recorded for durable history and deduplication, the cursor advances through them, but they do not create routine work. Only events after the boundary create new routine Tasks, and routine Tasks queued by a previous process are discarded instead of replayed one by one. Raw UTC evidence timestamps are rendered in the host's local timezone; DingTalk wall-clock values are parsed as Asia/Shanghai and cursors are sent back to `dws` in its documented `yyyy-MM-dd HH:mm:ss` form.
+
 Due sources run with a small fixed concurrency (two by default). A slow provider therefore does not serialize every other watch, while provider request volume remains bounded.
 
 Collection is connector-owned. Each adapter may expose a `ConnectorEventSource` with `collect` and `cursorFor`; the source service owns only the provider-independent baseline, cursor persistence, dedupe, trigger matching, Task creation, and attention policy. GitHub and DingTalk implement that interface in their own modules, so a new polling connector registers a source on its adapter instead of editing a provider switch in `ConnectorSourceService`.
@@ -79,6 +81,7 @@ An active analysis watch creates a Task with `presentation: routine`. Its Worker
 - Source creation and watch management are auditable in the same encrypted source/event store.
 - Users can list or cancel watches conversationally without seeing connector implementation details.
 - A first read establishes a baseline; only later changes create suggestions or queued work.
+- Reopening the app restores existing routine history and resumes with new events rather than replaying stale queued analyses.
 - A transient connector failure retries automatically; it does not permanently disable the connector's watches.
 - Large reads do not replay their baseline or starve later repositories and messages: the own cursor is separate from the bounded display sample and is advanced by the processed batch.
 - New polling connectors implement `ConnectorEventSource` on their adapter; the source service has no provider-specific collection branch.

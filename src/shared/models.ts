@@ -152,7 +152,15 @@ export interface ConnectorCapabilityDefinition {
   description: string
   risk: 'read' | 'external-write'
   requiresApproval?: boolean
+  approval?: ConnectorApprovalDefinition
   inputSchema?: unknown
+}
+
+/** Optional human-readable framing for approval-backed connector effects. */
+export interface ConnectorApprovalDefinition {
+  title?: string
+  summary?: string
+  detailsTemplate?: string
 }
 
 export interface ConnectorDefinition {
@@ -892,10 +900,24 @@ export interface RoutineNotification {
 export type RoutineLiveEvent = {
   type: 'routine.created' | 'routine.dismissed'
   notification: RoutineNotification
+  total: number
+}
+
+export interface RoutineNotificationCursor {
+  createdAt: string
+  id: string
+}
+
+export interface RoutineNotificationPage {
+  items: RoutineNotification[]
+  total: number
 }
 
 export interface RoutineNotificationBridge {
-  list(): Promise<RoutineNotification[]>
+  list(options?: {
+    limit?: number
+    before?: RoutineNotificationCursor
+  }): Promise<RoutineNotificationPage>
   acknowledge(id: string): Promise<RoutineNotification>
   onEvent(listener: (event: RoutineLiveEvent) => void): () => void
 }
