@@ -90,4 +90,24 @@ describe('OfficeCliService', () => {
       message: expect.stringContaining('Close the file'),
     })
   })
+
+  it('maps a LibreOffice crash to a retryable render failure', async () => {
+    const { executor } = fakeExecutor(() => ({
+      exitCode: 134,
+      stdout: '',
+      stderr: 'soffice[123]: SIGABRT while rendering /tmp/report.docx',
+      timedOut: false,
+      aborted: false,
+    }))
+    const root = await mkdtemp(join(tmpdir(), 'barn-office-cli-'))
+    const path = join(root, 'report.docx')
+    await writeFile(path, 'placeholder')
+    const service = new OfficeCliService(executor, new OfficeFileService(), root)
+
+    await expect(service.renderHtml({ path })).rejects.toMatchObject({
+      code: 'render_unavailable',
+      message: expect.stringContaining('retry'),
+      cause: expect.stringContaining('SIGABRT'),
+    })
+  })
 })

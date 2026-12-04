@@ -35,9 +35,23 @@ sender checks, path policy, and canonical authorized roots.
 OfficeCLI runs with `OFFICECLI_SKIP_UPDATE=1` and
 `OFFICECLI_NO_AUTO_RESIDENT=1`. Commands use argv arrays, scrubbed environment
 variables, bounded output, bounded time, supported-extension checks, and a
-100 MB input limit. Visual verification uses OfficeCLI HTML plus a sandboxed
+100 MB input limit. Each OfficeCLI invocation owns a process group. Timeout and
+cancellation kill that group; normal exit drains a bounded final output window,
+then clears any remaining descendants and settles independently of inherited
+pipe handles. This prevents a
+LibreOffice `soffice` descendant from holding its Task open or surviving a
+cancelled render. Renderer crashes map
+to `render_unavailable` with a retryable explanation instead of surfacing the
+underlying daemon dump. Visual verification uses OfficeCLI HTML plus a sandboxed
 Electron BrowserWindow with outbound network requests denied rather than
 depending on an installed Chrome or Edge.
+
+Router and Worker both see the structured Office mutation tools. Prompt and
+tool descriptions direct DOCX, PPTX, and XLSX work through `office_create`,
+`office_inspect`, `office_apply`, and `office_render`. The generic shell rejects
+`soffice` and `libreoffice` commands even in full access mode, because a shell
+conversion would bypass Office process isolation, staged file safety, and typed
+error projection.
 
 ## Alternatives considered
 
@@ -50,6 +64,9 @@ depending on an installed Chrome or Edge.
 - Relying on the system browser for screenshots was rejected because it makes
   visual verification depend on user-installed browsers and runs outside Barn's
   content controls.
+- Letting the Worker use LibreOffice through the generic shell for Office
+  formats was rejected because it bypasses process-tree cleanup, atomic
+  mutation, and the typed Office error surface.
 
 ## Consequences
 
@@ -61,6 +78,9 @@ depending on an installed Chrome or Edge.
 - HTML rendering is a visual QA surface, not a Microsoft Office pixel-identity
   guarantee. Equation and 3D assets served from external CDNs remain blocked by
   the Electron renderer.
+- A crashed Office renderer does not leave either the command or its task stuck
+  waiting on a descendant process. The user gets a retryable render error and
+  the source file remains unchanged.
 - Windows and Linux process isolation currently relies on argv separation,
   scrubbed environment, path policy, limits, and timeouts rather than an OS
   sandbox equivalent to macOS Seatbelt.

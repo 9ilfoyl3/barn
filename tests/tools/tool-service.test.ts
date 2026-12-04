@@ -141,6 +141,18 @@ describe('ToolService', () => {
     expect(tools.every((tool) => tool.inputSchema.type === 'object')).toBe(true)
   })
 
+  it('discloses structured Office mutation tools to the Router', async () => {
+    const { service } = await createService()
+    const names = service.listRouterTools().map((tool) => tool.name)
+
+    expect(names).toEqual(expect.arrayContaining([
+      'office_inspect',
+      'office_create',
+      'office_apply',
+      'office_render',
+    ]))
+  })
+
   it('returns complete connector capability input schemas to the Worker', async () => {
     const root = await mkdtemp(join(tmpdir(), 'barn-tools-connectors-'))
     await Promise.all([
@@ -569,6 +581,52 @@ describe('ToolService', () => {
     expect(result).toMatchObject({ isError: true })
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'destructive' }))
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('rejects LibreOffice conversion commands even in full access mode', async () => {
+    const run = vi.fn()
+    const { service } = await createService({
+      getAccessMode: () => 'full',
+      shell: { run } as unknown as ShellService,
+    })
+
+    const result = await service.execute('shell', {
+      command: 'soffice --headless --convert-to pdf report.docx',
+    })
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: expect.stringContaining('office_*') }],
+    })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('does not ask before simple new-path shell setup in recommended mode', async () => {
+    const run = vi.fn(async ({ command }: { command: string }) => ({
+      command,
+      cwd: '.',
+      exitCode: 0,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      aborted: false,
+      sandbox: { backend: 'test', mode: 'workspace-write' },
+    }))
+    const request = vi.fn(() => approvalRequired())
+    const waitForDecision = vi.fn(async () => 'denied' as const)
+    const { service } = await createService({
+      getAccessMode: () => 'recommended',
+      getPermissions: () => ({ request, waitForDecision }),
+      shell: { run } as unknown as ShellService,
+    })
+
+    const mkdir = await service.execute('shell', { command: 'mkdir -p reports' })
+    const touch = await service.execute('shell', { command: 'touch reports/new.txt' })
+
+    expect(mkdir).not.toMatchObject({ isError: true })
+    expect(touch).not.toMatchObject({ isError: true })
+    expect(request).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it('writes new text files inside the managed workspace and creates parents', async () => {

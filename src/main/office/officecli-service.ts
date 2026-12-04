@@ -245,6 +245,13 @@ function parseOfficeResult<T>(result: OfficeCliRunResult): OfficeCliEnvelope<T> 
       || result.stderr.trim()
       || result.stdout.trim()
       || `OfficeCLI exited with code ${result.exitCode ?? 'unknown'}`
+    if (isOfficeRendererCrash(detail)) {
+      throw new OfficeError(
+        'render_unavailable',
+        'Office preview could not finish because its local renderer stopped unexpectedly. The file was not changed; retry the preview or use the Office tools again.',
+        detail,
+      )
+    }
     if (/file[_ ]?locked|held by resident|another process/i.test(detail)) {
       throw new OfficeError('file_locked', 'Close the file in Word, PowerPoint, Excel, or WPS and try again.', detail)
     }
@@ -254,6 +261,10 @@ function parseOfficeResult<T>(result: OfficeCliRunResult): OfficeCliEnvelope<T> 
     throw new OfficeError('invalid_document', detail, detail)
   }
   return parsed
+}
+
+function isOfficeRendererCrash(detail: string): boolean {
+  return /soffice|libreoffice|browser process|render(?:er)? (?:crashed|stopped|exited)|unexpectedly exited|sig(?:abrt|segv|bus)|core dumped/i.test(detail)
 }
 
 export function assertOfficeFormat(path: string): OfficeFormat {
