@@ -1076,8 +1076,9 @@ export class ToolService {
     const cwd = await this.safeExistingPath(input.cwd, [workingRoot, ...this.defaultRoots, ...this.accessRoots], workingRoot)
     if (!(await stat(cwd)).isDirectory()) throw new Error(`Not a directory: ${input.cwd}`)
     const accessMode = this.options.getAccessMode?.() ?? 'recommended'
-    const fileChanging = isDestructiveShellCommand(input.command)
-    if (fileChanging) {
+    const fileChanging = isFileChangingShellCommand(input.command)
+    const approvalRequired = await isDestructiveShellCommand(input.command, cwd)
+    if (approvalRequired) {
       await this.requireRecommendedApproval({
         kind: 'destructive',
         title: 'Approve file-changing command',
@@ -1235,11 +1236,41 @@ function uniqueCanonicalDirectories(roots: readonly string[]): string[] {
   return resolved
 }
 
-const DESTRUCTIVE_SHELL_COMMAND = /(?:^|[;&|()\s])(?:rm|rmdir|del|erase|format|diskpart|mkfs(?:\.\w+)?|dd|shred|truncate|mv|move|ren|rename|cp|copy|xcopy|robocopy|mkdir|md|touch|install|ln|chmod|chown|git\s+clean)(?:\s|$)/i
+const DESTRUCTIVE_SHELL_COMMAND = /(?:^|[;&|()\s])(?:rm|rmdir|del|erase|format|diskpart|mkfs(?:\.\w+)?|dd|shred|truncate|mv|move|ren|rename|cp|copy|xcopy|robocopy|install|ln|chmod|chown|git\s+clean)(?:\s|$)/i
 const SHELL_WRITE_REDIRECT = /(^|[^>])>{1,2}(?![>&])/
+const SHELL_COMMAND_CHAIN = /&&|\|\||[;|]/
+const SIMPLE_SHELL_WORD = /^[^\s;&|<>`$()'"]+$/
+const SIMPLE_NEW_PATH_COMMAND = /^\s*(mkdir|md|touch)\s+(?:-p\s+)?([^\s;&|<>`$()'"]+)\s*$/i
+const SIMPLE_NEW_REDIRECT = /^\s*printf\s+('[^']*'|"[^"]*")\s*>{1,2}\s*([^\s;&|<>`$()'"]+)\s*$/i
+const SIMPLE_CREATE_COMMAND = /^\s*(?:mkdir|md|touch)\b/i
 
-function isDestructiveShellCommand(command: string): boolean {
-  return DESTRUCTIVE_SHELL_COMMAND.test(command) || SHELL_WRITE_REDIRECT.test(command)
+async function isDestructiveShellCommand(
+  command: string,
+  cwd: string,
+): Promise<boolean> {
+  if (DESTRUCTIVE_SHELL_COMMAND.test(command) || SHELL_COMMAND_CHAIN.test(command)) return true
+  const createMatch = SIMPLE_NEW_PATH_COMMAND.exec(command)
+  if (createMatch?.[2] !== undefined) {
+    const target = expandUserPath(createMatch[2])
+    return !isPlainRelativePath(target) || await pathExists(resolve(cwd, target))
+  }
+  const redirectMatch = SIMPLE_NEW_REDIRECT.exec(command)
+  if (redirectMatch?.[2] !== undefined) {
+    const target = expandUserPath(redirectMatch[2])
+    return !isPlainRelativePath(target) || await pathExists(resolve(cwd, target))
+  }
+  if (SIMPLE_CREATE_COMMAND.test(command)) return true
+  return SHELL_WRITE_REDIRECT.test(command)
+}
+
+function isPlainRelativePath(value: string): boolean {
+  return SIMPLE_SHELL_WORD.test(value) && !isAbsolute(value)
+}
+
+function isFileChangingShellCommand(command: string): boolean {
+  return DESTRUCTIVE_SHELL_COMMAND.test(command)
+    || SIMPLE_CREATE_COMMAND.test(command)
+    || SHELL_WRITE_REDIRECT.test(command)
 }
 
 function truncateForApproval(value: string): string {
