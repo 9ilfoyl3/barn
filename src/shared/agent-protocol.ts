@@ -52,6 +52,7 @@ export const sessionUiEventSchema = z.discriminatedUnion('type', [
     toolCallId: z.string(),
     toolName: z.string(),
     isError: z.boolean(),
+    details: z.unknown().optional(),
   }),
   z.object({
     type: z.literal('context.updated'),

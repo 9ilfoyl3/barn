@@ -421,6 +421,7 @@ class WorkerSession {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
           isError: event.isError,
+          ...(event.result.details === undefined ? {} : { details: event.result.details }),
         })
       }
     })

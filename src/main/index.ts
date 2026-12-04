@@ -72,6 +72,8 @@ import { OfficeFileService } from './office/office-file-service'
 import { OfficeCliService } from './office/officecli-service'
 import { OfficeRenderer } from './office/office-renderer'
 import { registerArtifactIpc } from './artifacts/artifact-ipc'
+import { registerWorkspaceIpc } from './tools/workspace-ipc'
+import { WorkspaceUndoStore } from './tools/workspace-undo-store'
 import { LocalSkillScanner, parseSkillRootList } from './skills/local-skill-scanner'
 
 if (process.env.BARN_USER_DATA_DIR !== undefined) {
@@ -319,6 +321,7 @@ void app.whenReady().then(async () => {
       : join(app.getAppPath(), 'resources', 'rg'),
     allowPathFallback: !app.isPackaged,
   })
+  const workspaceUndo = new WorkspaceUndoStore()
   const browserTools = new BrowserToolService({
     getBrowser: getTaskBrowser,
     workspaceRoot,
@@ -343,6 +346,7 @@ void app.whenReady().then(async () => {
     watches: () => connectorSourceService,
     skills: skillService,
     sessions: sessionStore,
+    workspaceUndo,
   })
   const toolCoordinator = new ToolCoordinator([
     toolServiceBackend('browser', (name) => name.startsWith('browser_'), tools),
@@ -479,6 +483,7 @@ void app.whenReady().then(async () => {
   registerSkillIpc(skillService, isTrustedSender)
   registerSessionIpc(sessionStore, agentService, join(workspaceRoot, 'attachments'), isTrustedSender, () => nativeLocale())
   registerArtifactIpc(isTrustedSender, [workspaceRoot, outputRoot, privateTempRoot, ...accessRoots])
+  registerWorkspaceIpc(workspaceUndo, isTrustedSender)
   registerThreadIpc(threadService, isTrustedSender)
   registerDelegationIpc(isTrustedSender)
   registerTaskIpc(taskService, taskConversationService, isTrustedSender)
