@@ -7,7 +7,9 @@ import {
   mentionsInText,
   recordsFrom,
   text,
-  timeText,
+  dingtalkCursorText,
+  dingtalkTimeText,
+  displayTime,
   truncate,
   watchTaskPrompt,
   latestOccurredAt,
@@ -47,7 +49,7 @@ export class DingtalkEventSource implements ConnectorEventSource {
         ...target,
         direction: cursor === undefined ? 'older' : 'newer',
         limit: 50,
-        ...(cursor === undefined ? {} : { time: cursor }),
+        ...(cursor === undefined ? {} : { time: dingtalkCursorText(cursor) }),
       }
       const value = await read('dingtalk.messageList', args)
       for (const item of recordsFrom(value, ['messages', 'items'])) {
@@ -82,7 +84,7 @@ function dingtalkMessageEvent(
   const summary = [
     `DingTalk · ${connector.name}`,
     message.sender === undefined ? undefined : `From: ${message.sender}`,
-    `At: ${message.occurredAt}`,
+    `At: ${displayTime(message.occurredAt)}`,
     message.mentionsMe ? 'Mentions: you' : undefined,
     '',
     message.text,
@@ -112,8 +114,8 @@ function dingtalkTodoEvent(
   const summary = [
     `DingTalk todo · ${connector.name}`,
     `Status: ${todo.status}`,
-    todo.dueAt === undefined ? undefined : `Due: ${todo.dueAt}`,
-    `Updated: ${todo.occurredAt}`,
+    todo.dueAt === undefined ? undefined : `Due: ${displayTime(todo.dueAt)}`,
+    `Updated: ${displayTime(todo.occurredAt)}`,
   ].filter((line): line is string => line !== undefined).join('\n')
   return {
     provider: 'dingtalk',
@@ -145,7 +147,7 @@ function dingtalkMessage(value: Record<string, unknown>, identity: ConnectorIden
     ...(senderId === undefined ? {} : { senderId }),
     mentions: mentionInfo.mentions,
     mentionsMe: mentionInfo.mentionsMe,
-    occurredAt: timeText(value.createTime ?? value.createdAt ?? value.time ?? value.sendTime) ?? new Date().toISOString(),
+    occurredAt: dingtalkTimeText(value.createTime ?? value.createdAt ?? value.time ?? value.sendTime) ?? new Date().toISOString(),
   }
 }
 
@@ -190,12 +192,12 @@ function dingtalkTodo(value: Record<string, unknown>): DingtalkTodo | undefined 
   const status = text(value.status ?? value.state) ?? (value.completed === true || value.done === true ? 'completed' : 'open')
   if (/completed|done|closed|cancelled/iu.test(status)) return undefined
   const id = text(value.id ?? value.taskId ?? value.todoId) ?? hash(JSON.stringify(value))
-  const dueAt = timeText(value.dueTime ?? value.dueAt ?? value.deadline)
+  const dueAt = dingtalkTimeText(value.dueTime ?? value.dueAt ?? value.deadline)
   return {
     id,
     title,
     status,
     ...(dueAt === undefined ? {} : { dueAt }),
-    occurredAt: timeText(value.updatedAt ?? value.modifiedAt ?? value.createdAt ?? value.dueTime) ?? new Date().toISOString(),
+    occurredAt: dingtalkTimeText(value.updatedAt ?? value.modifiedAt ?? value.createdAt ?? value.dueTime) ?? new Date().toISOString(),
   }
 }

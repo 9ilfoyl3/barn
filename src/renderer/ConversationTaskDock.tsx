@@ -7,6 +7,7 @@ import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import { ActionSwapRollText } from './components/beui/components/motion/action-swap-roll'
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from './components/beui/lib/ease'
 import { cn } from './components/beui/lib/utils'
+import { isExecutingTask } from './message-activity'
 import { taskElapsedLabel, taskProgressLabel, useProgressClock } from './task-progress'
 
 const DOCK_COLLAPSED_KEY = 'barn.conversation-task-dock.collapsed'
@@ -21,28 +22,17 @@ export interface ConversationTaskDockProps {
 }
 
 /**
- * A BeUI-inspired agent plan for the Tasks created in this conversation.
- * Task rows remain the navigation surface; beUI supplies the disclosure,
- * morphing status marks, completion count and list motion.
+ * A BeUI-inspired agent plan for the Tasks currently executing in this
+ * conversation. Finished work leaves the plan; an idle plan renders nothing.
  */
 export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: ConversationTaskDockProps) {
   const { t } = useTranslation()
   const reduce = useReducedMotion() ?? false
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const viewportRef = useRef<HTMLDivElement>(null)
-  const previousComplete = useRef(false)
+  const executingTasks = useMemo(() => tasks.filter((task) => isExecutingTask(task)), [tasks])
   const completed = tasks.filter((task) => task.status === 'completed').length
-  const allComplete = tasks.length > 0 && completed === tasks.length
-  const active = tasks.some((task) => task.status === 'running' || task.status === 'queued')
-  const now = useProgressClock(active)
-  const visibleTasks = useMemo(() => tasks, [tasks])
-
-  useEffect(() => {
-    const wasComplete = previousComplete.current
-    if (!wasComplete && allComplete) setCollapsed(true)
-    else if (wasComplete && !allComplete) setCollapsed(false)
-    previousComplete.current = allComplete
-  }, [allComplete])
+  const now = useProgressClock(executingTasks.length > 0)
 
   useEffect(() => {
     try {
@@ -54,15 +44,15 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current
-    if (!viewport || collapsed || visibleTasks.length === 0) return
+    if (!viewport || collapsed || executingTasks.length === 0) return
     const frame = requestAnimationFrame(() => {
       if (viewport.scrollHeight <= viewport.clientHeight) return
       viewport.scrollTo({ top: viewport.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [collapsed, reduce, visibleTasks.length])
+  }, [collapsed, executingTasks.length, reduce])
 
-  if (visibleTasks.length === 0) return null
+  if (executingTasks.length === 0) return null
 
   return (
     <section
@@ -77,21 +67,17 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
         onClick={() => setCollapsed((value) => !value)}
       >
         <span className="beui-task-todo-heading-icon" aria-hidden="true">
-          {allComplete ? (
-            <AnimatedStatusIcon name="checkCircle" size={20} active animateOnMount />
-          ) : (
-            <AnimatedStatusIcon name="activity" size={20} />
-          )}
+          <AnimatedStatusIcon name="activity" size={20} />
         </span>
         <h3>{t('conversation.taskDockTitle')}</h3>
-        <span className="beui-task-todo-count" data-complete={allComplete ? 'true' : 'false'}>
+        <span className="beui-task-todo-count">
           <span className="visually-hidden">
-            {t('conversation.taskDockProgress', { completed, total: visibleTasks.length })}
+            {t('conversation.taskDockProgress', { completed, total: tasks.length })}
           </span>
           <span aria-hidden="true" className="beui-task-todo-count-value">
             <ActionSwapRollText value={String(completed)}>{String(completed)}</ActionSwapRollText>
             <span>/</span>
-            <span>{visibleTasks.length}</span>
+            <span>{tasks.length}</span>
           </span>
         </span>
         <motion.span
@@ -122,7 +108,7 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
             <div ref={viewportRef} className="beui-task-todo-viewport" style={{ maxHeight: MAX_HEIGHT }}>
               <ol aria-live="polite" className="beui-task-todo-list">
                 <AnimatePresence initial={false} mode="popLayout">
-                  {visibleTasks.map((task) => {
+                  {executingTasks.map((task) => {
                     const progress = progressByTask[task.id]
                     const progressLabel = taskProgressLabel(t, progress)
                     const elapsed = task.status === 'running' || task.status === 'queued'

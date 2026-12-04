@@ -193,6 +193,9 @@ describe('ToolService', () => {
     const githubCreateIssue = definitions
       .find((definition) => definition.kind === 'github')
       ?.capabilities.find((capability) => capability.id === 'github.createIssue')
+    const githubAddCollaborator = definitions
+      .find((definition) => definition.kind === 'github')
+      ?.capabilities.find((capability) => capability.id === 'github.addCollaborator')
 
     expect(send).toMatchObject({
       requiresApproval: false,
@@ -218,6 +221,19 @@ describe('ToolService', () => {
         properties: {
           title: { type: 'string' },
           body: { type: 'string' },
+        },
+      },
+    })
+    expect(githubAddCollaborator).toMatchObject({
+      approval: {
+        title: 'Grant repository access',
+      },
+      inputSchema: {
+        additionalProperties: false,
+        required: ['owner', 'repo', 'username', 'permission'],
+        properties: {
+          username: { type: 'string' },
+          permission: { type: 'string', enum: ['pull', 'triage', 'push', 'maintain', 'admin'] },
         },
       },
     })

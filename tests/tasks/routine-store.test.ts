@@ -67,6 +67,49 @@ describe('RoutineStore', () => {
     h.sessions.close()
   })
 
+  it('pages open routines by creation cursor and reports the total', async () => {
+    const h = await harness()
+    const created = Array.from({ length: 5 }, (_, index) => {
+      const task = h.tasks.create({
+        title: `Routine ${index + 1}`,
+        origin: 'automation',
+        presentation: 'routine',
+        prompt: 'Fallback watch prompt.',
+        visiblePrompt: `Source ${index + 1}`,
+      })
+      return h.sessions.routines.record(task, {
+        outcome: 'completed',
+        summary: `Summary ${index + 1}`,
+        routine: { title: `Action ${index + 1}`, prompt: `Prompt ${index + 1}` },
+        artifacts: [],
+        evidenceRefs: [],
+        limitations: [],
+        externalEffectReceipts: [],
+      })
+    })
+
+    const first = h.sessions.routines.listPage({ limit: 2 })
+    expect(first.total).toBe(5)
+    expect(first.items).toHaveLength(2)
+    const lastFirst = first.items.at(-1)!
+    const second = h.sessions.routines.listPage({
+      limit: 2,
+      before: { createdAt: lastFirst.createdAt, id: lastFirst.id },
+    })
+    expect(second.total).toBe(5)
+    expect(second.items.map((item) => item.id)).not.toContain(lastFirst.id)
+    expect(new Set([...first.items, ...second.items].map((item) => item.id)).size).toBe(4)
+    const secondLast = second.items.at(-1)!
+    const third = h.sessions.routines.listPage({
+      limit: 2,
+      before: { createdAt: secondLast.createdAt, id: secondLast.id },
+    })
+    expect(third.items).toHaveLength(1)
+    expect(new Set([...first.items, ...second.items].map((item) => item.id)).has(third.items[0]!.id)).toBe(false)
+    expect(created.map((item) => item.id)).toContain(third.items[0]!.id)
+    h.sessions.close()
+  })
+
   it('uses readable plain-text actions and quotes for Markdown source messages', async () => {
     const h = await harness()
     const task = h.tasks.create({

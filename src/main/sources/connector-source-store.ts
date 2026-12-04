@@ -49,6 +49,11 @@ export interface ConnectorSourceState {
   initialized?: boolean
   cursor?: string
   lastSuggestionAt?: string
+  /**
+   * Set when a source resumes after a long idle gap. Events older than this
+   * boundary stay in the durable history but do not become new routine work.
+   */
+  catchUpBefore?: string
 }
 
 export interface ConnectorSourceEventInput {

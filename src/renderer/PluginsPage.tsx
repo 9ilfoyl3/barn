@@ -1053,6 +1053,9 @@ function capabilityTranslationKey(id: string): string {
   if (id === 'github.getPullRequest') return 'githubGetPullRequest'
   if (id === 'github.createIssue') return 'githubCreateIssue'
   if (id === 'github.comment') return 'githubComment'
+  if (id === 'github.getCollaboratorPermission') return 'githubGetCollaboratorPermission'
+  if (id === 'github.listRepositoryInvitations') return 'githubListRepositoryInvitations'
+  if (id === 'github.addCollaborator') return 'githubAddCollaborator'
   return id
 }
 

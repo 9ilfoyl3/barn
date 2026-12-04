@@ -177,6 +177,8 @@ const en = {
     routines: 'Routines',
     routineCount_one: '{{count}} thing needs your attention',
     routineCount_other: '{{count}} things need your attention',
+    loadingMoreRoutines: 'Loading more…',
+    allRoutinesLoaded: 'You are all caught up',
     routineProvider: 'Barn schedule',
     recurrenceDaily: 'Every day',
     recurrenceWeekdays: 'Weekdays',
@@ -977,8 +979,8 @@ const en = {
       },
       github: {
         name: 'GitHub',
-        description: 'Search repositories, read issues and pull requests, and make approved updates.',
-        note: 'Barn uses a fine-grained personal access token stored in the operating system credential store. Grant repository metadata, issues, and pull requests access. The token is never sent to the model.',
+        description: 'Search repositories, read issues and pull requests, and make approved updates including collaborator invitations.',
+        note: 'Barn uses a fine-grained personal access token stored in the operating system credential store. Grant repository metadata, issues, and pull requests access. Repository collaborator changes also require the Administration write permission. The token is never sent to the model.',
       },
     },
     status: {
@@ -1002,6 +1004,9 @@ const en = {
       githubGetPullRequest: 'Read a pull request',
       githubCreateIssue: 'Create an issue',
       githubComment: 'Comment on an issue or pull request',
+      githubGetCollaboratorPermission: 'Read collaborator permission',
+      githubListRepositoryInvitations: 'List repository invitations',
+      githubAddCollaborator: 'Add repository collaborator',
     },
     capabilityDescriptions: {
       emailList: 'List recent inbox messages without opening their full content.',
@@ -1018,6 +1023,9 @@ const en = {
       githubGetPullRequest: 'Read one pull request with its branches, summary, and change counts.',
       githubCreateIssue: 'Create a GitHub issue after approval.',
       githubComment: 'Add a comment to an issue or pull request after approval.',
+      githubGetCollaboratorPermission: 'Read a user’s effective permission and role for one repository.',
+      githubListRepositoryInvitations: 'List pending repository collaborator invitations.',
+      githubAddCollaborator: 'Invite a GitHub user to a repository with the selected role. This grants repository access and waits for approval.',
     },
   },
 } as const
@@ -1197,6 +1205,8 @@ const zhCN: TranslationSchema = {
     routines: '例程',
     routineCount_one: '{{count}} 件事需要你处理',
     routineCount_other: '{{count}} 件事需要你处理',
+    loadingMoreRoutines: '正在加载更多…',
+    allRoutinesLoaded: '已经到底了',
     routineProvider: 'Barn 例程',
     recurrenceDaily: '每天',
     recurrenceWeekdays: '工作日',
@@ -1997,8 +2007,8 @@ const zhCN: TranslationSchema = {
       },
       github: {
         name: 'GitHub',
-        description: '搜索仓库、读取 Issue 和 PR，并经你批准后执行更新。',
-        note: 'Barn 使用保存在操作系统凭证库中的细粒度个人访问令牌。请授予仓库元数据、Issue 和 Pull Request 权限。令牌不会发送给模型。',
+        description: '搜索仓库、读取 Issue 和 PR，并经你批准后执行更新或发送协作者邀请。',
+        note: 'Barn 使用保存在操作系统凭证库中的细粒度个人访问令牌。请授予仓库元数据、Issue 和 Pull Request 权限；修改仓库协作者还需要 Administration 写权限。令牌不会发送给模型。',
       },
     },
     status: {
@@ -2022,6 +2032,9 @@ const zhCN: TranslationSchema = {
       githubGetPullRequest: '读取 Pull Request',
       githubCreateIssue: '创建 Issue',
       githubComment: '评论 Issue 或 PR',
+      githubGetCollaboratorPermission: '读取协作者权限',
+      githubListRepositoryInvitations: '列出仓库邀请',
+      githubAddCollaborator: '添加仓库协作者',
     },
     capabilityDescriptions: {
       emailList: '列出收件箱中的最近邮件，不打开完整正文。',
@@ -2038,6 +2051,9 @@ const zhCN: TranslationSchema = {
       githubGetPullRequest: '读取单个 Pull Request 的分支、摘要和变更统计。',
       githubCreateIssue: '经你批准后创建 GitHub Issue。',
       githubComment: '经你批准后在 Issue 或 Pull Request 下发表评论。',
+      githubGetCollaboratorPermission: '读取指定用户在仓库中的实际权限和角色。',
+      githubListRepositoryInvitations: '列出仓库中待接受的协作者邀请。',
+      githubAddCollaborator: '邀请 GitHub 用户以指定角色加入仓库。这会授予仓库访问权限，执行前需要你的批准。',
     },
   },
 }
