@@ -29,4 +29,20 @@ describe('groupTasks', () => {
     expect(groups.inProgress.map((item) => item.id)).toEqual(['running', 'queued'])
     expect(groups.recent.map((item) => item.id)).toEqual(['completed', 'cancelled'])
   })
+
+  it('keeps approval-backed waiting tasks out of Needs you', () => {
+    const approvalWaiting: Task = {
+      ...task('approval', 'waiting'),
+      waitingReason: 'approval',
+      approvalId: '11111111-1111-4111-8111-111111111111',
+    }
+    const groups = groupTasks([
+      approvalWaiting,
+      { ...task('input', 'waiting'), waitingReason: 'input' },
+      { ...task('review', 'waiting'), waitingReason: 'review' },
+    ])
+
+    expect(groups.needsYou.map((item) => item.id)).toEqual(['input', 'review'])
+    expect(groups.inProgress.map((item) => item.id)).toEqual(['approval'])
+  })
 })

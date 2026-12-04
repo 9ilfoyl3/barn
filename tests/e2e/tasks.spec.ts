@@ -506,7 +506,7 @@ test('opens a task agent conversation with properties and accepts a follow-up me
   }
 })
 
-test('records a person approval without letting the renderer own Task completion', async () => {
+test('keeps approval decisions on the conversation card rather than the task list', async () => {
   const server = await startMockModelServer('Approved task completed.')
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('Mock server did not bind')
@@ -571,9 +571,25 @@ test('records a person approval without letting the renderer own Task completion
     await page.locator('.task-nav-button').click()
     const row = page.locator('.task-row', { hasText: 'Send the approved draft' })
     await expect(row).toContainText('Waiting')
-    await expect(row).toContainText('Send the prepared draft externally.')
-    await row.getByRole('button', { name: 'Approve', exact: true }).click()
+    await expect(row).not.toContainText('Send the prepared draft externally.')
+    await expect(row).not.toContainText('Waiting for your decision')
+    await expect(page.locator('.task-center .task-approval-card')).toHaveCount(0)
+    await expect(row.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+    await expect(row.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0)
     await expect(row.locator('.task-status')).toHaveText('Waiting')
+    const pendingApproval = await page.evaluate(
+      (approvalId) => window.barn.approvals.get(approvalId),
+      outcome.approval.id,
+    )
+    expect(pendingApproval.status).toBe('pending')
+
+    await page.getByRole('button', { name: 'Home' }).click()
+    const approvalCard = page.locator('.conversation-approval-dock .task-approval-card')
+      .filter({ hasText: 'Send draft' })
+    await expect(approvalCard).toBeVisible()
+    await expect(approvalCard).toContainText('Send the prepared draft externally.')
+    await approvalCard.getByRole('button', { name: 'Approve', exact: true }).click()
+    await expect(approvalCard).toHaveCount(0)
     const approval = await page.evaluate(
       (approvalId) => window.barn.approvals.get(approvalId),
       outcome.approval.id,
