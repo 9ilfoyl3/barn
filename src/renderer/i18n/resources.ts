@@ -21,6 +21,11 @@ const en = {
     providers_one: '{{count}} provider',
     providers_other: '{{count}} providers',
   },
+  notifications: {
+    dismiss: 'Dismiss notification',
+    more: '{{count}} more notifications',
+    region: 'Notifications',
+  },
   onboarding: {
     label: 'Barn setup',
     createTitlePrefix: 'Create your',
@@ -1064,6 +1069,11 @@ const zhCN: TranslationSchema = {
     messages_other: '{{count}} 条消息',
     providers_one: '{{count}} 个提供商',
     providers_other: '{{count}} 个提供商',
+  },
+  notifications: {
+    dismiss: '关闭通知',
+    more: '另有 {{count}} 条通知',
+    region: '通知',
   },
   onboarding: {
     label: 'Barn 设置',
