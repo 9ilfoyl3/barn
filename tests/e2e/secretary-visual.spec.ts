@@ -147,6 +147,33 @@ test('renders the sessionless personal-secretary workspace and structured result
     expect(palette.userColor).toBe('rgb(255, 255, 255)')
 
     await page.screenshot({ path: 'test-results/barn-secretary-final.png', fullPage: true })
+    await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    const darkPalette = await page.evaluate(() => {
+      const user = document.querySelector<HTMLElement>('.chat-message.user')!
+      const copy = document.querySelector<HTMLElement>('.chat-message.user .message-copy')!
+      const background = getComputedStyle(user).backgroundColor
+      const foreground = getComputedStyle(copy).color
+      const rgbPattern = /[\d.]+/g
+      const parse = (color: string) => color.match(rgbPattern)!.slice(0, 3).map(Number)
+      const luminance = (color: string) => {
+        const channels = parse(color).map((value) => {
+          const channel = value / 255
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
+      }
+      const lighter = Math.max(luminance(background), luminance(foreground))
+      const darker = Math.min(luminance(background), luminance(foreground))
+      return {
+        background,
+        foreground,
+        contrast: (lighter + 0.05) / (darker + 0.05),
+      }
+    })
+    expect(darkPalette.foreground).toBe('rgb(255, 255, 255)')
+    expect(darkPalette.contrast).toBeGreaterThanOrEqual(4.5)
+    await page.screenshot({ path: 'test-results/barn-secretary-dark.png', fullPage: true })
   } finally {
     await app.close()
   }

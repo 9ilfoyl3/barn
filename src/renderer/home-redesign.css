@@ -123,7 +123,7 @@
 
 .routine-app-token[data-brand="barn"],
 .routine-card-app-mark[data-brand="barn"] {
-  color: #4f5fd6;
+  color: var(--accent);
 }
 
 .routine-app-token[data-brand="email"] {
@@ -234,7 +234,7 @@
   position: relative;
   grid-template-columns: 24px minmax(0, 1fr);
   gap: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   padding: 12px;
   box-shadow: none;
@@ -645,14 +645,19 @@
    widths while allowing wide windows to use the whole column. */
 .workspace-body.secretary-home .conversation-view {
   --conversation-width: calc(100% - 48px);
+  --conversation-inline-inset: 24px;
 }
 
 .workspace-body.secretary-home .message-list {
-  width: var(--conversation-width);
+  width: 100%;
+  padding-right: calc(2px + var(--conversation-inline-inset));
+  padding-left: calc(2px + var(--conversation-inline-inset));
 }
 
 .workspace-body.secretary-home .conversation-view .composer-dock {
-  width: var(--conversation-width);
+  width: 100%;
+  padding-right: var(--conversation-inline-inset);
+  padding-left: var(--conversation-inline-inset);
 }
 
 .workspace-body.secretary-home .conversation-view .composer-dock::before {
@@ -756,7 +761,7 @@
   flex-direction: column;
   gap: 8px;
   border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   padding: 12px 32px 12px 12px;
   color: var(--text);
@@ -952,8 +957,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 999px;
-  background: #4f5fd6;
-  color: #f7f7f2;
+  background: var(--accent);
+  color: var(--primary-foreground);
   font-size: 8px;
   font-style: normal;
   font-weight: 720;

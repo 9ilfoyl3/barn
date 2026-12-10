@@ -139,8 +139,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({
         classNames={{
           field: `barn-input-field ${fieldClassName ?? ''}`.trim(),
           input: `barn-input-control ${inputClassName ?? ''}`.trim(),
-          ...(leadingIcon === undefined ? {} : { leftIcon: 'barn-input-leading' }),
-          ...(trailing === undefined ? {} : { rightIcon: 'barn-input-trailing' }),
         }}
         onChange={(next) => {
           setLocalError(undefined)

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, FileDiff, Undo2, X } from 'lucide-react'
 import type { ChangedFile } from './changed-files'
 import { notifyError, notifySuccess } from './notifications'
+import { Button } from './components/Button'
 
 const INITIAL_VISIBLE_FILES = 3
 
@@ -68,23 +69,27 @@ export function ChangedFilesCard({ files }: { files: ChangedFile[] }) {
           </div>
           {!undone && (
             <div className="changed-files-actions">
-              <button
+              <Button
                 type="button"
                 className="changed-files-undo"
+                size="sm"
+                variant="ghost"
                 disabled={undoing || changeIds.length === 0}
                 onClick={() => void undo()}
                 title={changeIds.length === 0 ? t('conversation.changedFiles.undoUnavailable') : undefined}
               >
                 <span>{undoing ? t('conversation.changedFiles.undoing') : t('conversation.changedFiles.undo')}</span>
                 <Undo2 size={14} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="changed-files-view"
+                size="sm"
+                variant="secondary"
                 onClick={() => setDialogOpen(true)}
               >
                 {t('conversation.changedFiles.viewChanges')}
-              </button>
+              </Button>
             </div>
           )}
         </header>
@@ -102,24 +107,28 @@ export function ChangedFilesCard({ files }: { files: ChangedFile[] }) {
         </div>
 
         {hiddenCount > 0 && (
-          <button
+          <Button
             type="button"
             className="changed-files-more"
+            size="sm"
+            variant="ghost"
             onClick={() => setExpanded(true)}
           >
             <span>{t('conversation.changedFiles.more', { count: hiddenCount })}</span>
             <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
-          </button>
+          </Button>
         )}
         {expanded && files.length > INITIAL_VISIBLE_FILES && (
-          <button
+          <Button
             type="button"
             className="changed-files-more"
+            size="sm"
+            variant="ghost"
             onClick={() => setExpanded(false)}
           >
             <span>{t('conversation.changedFiles.collapse')}</span>
             <ChevronUp size={15} strokeWidth={2} aria-hidden="true" />
-          </button>
+          </Button>
         )}
       </section>
 
@@ -181,15 +190,17 @@ function ChangedFilesDialog({
               </span>
             </p>
           </div>
-          <button
+          <Button
             ref={closeRef}
             type="button"
             className="changed-files-dialog-close"
+            size="icon"
+            variant="ghost"
             onClick={onClose}
             aria-label={t('conversation.changedFiles.close')}
           >
             <X size={17} strokeWidth={2} />
-          </button>
+          </Button>
         </header>
         <div className="changed-files-dialog-body">
           {files.map((file, index) => (
@@ -207,14 +218,20 @@ function DiffSection({ file, defaultOpen }: { file: ChangedFile; defaultOpen: bo
   const [open, setOpen] = useState(defaultOpen)
   return (
     <section className={`changed-files-diff-section${open ? ' open' : ''}`}>
-      <button type="button" className="changed-files-diff-heading" onClick={() => setOpen((value) => !value)}>
+      <Button
+        type="button"
+        className="changed-files-diff-heading"
+        size="sm"
+        variant="ghost"
+        onClick={() => setOpen((value) => !value)}
+      >
         <span className="changed-files-path" title={file.displayPath}>{file.displayPath}</span>
         <span className="changed-files-counts">
           <span className="changed-files-add">+{file.additions}</span>
           <span className="changed-files-del">-{file.deletions}</span>
         </span>
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-      </button>
+      </Button>
       {open && (
         <div className="changed-files-diff">
           {file.lines.length === 0

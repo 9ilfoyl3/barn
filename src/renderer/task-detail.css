@@ -183,15 +183,15 @@
 }
 
 .task-detail-actor-router .task-detail-actor-avatar {
-  border: 1px solid color-mix(in srgb, #4f5fd6 28%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
   border-radius: 5px;
-  background: color-mix(in srgb, #4f5fd6 12%, var(--panel-raised));
-  color: #4f5fd6;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-raised));
+  color: var(--accent);
 }
 
 .task-detail-actor-worker .task-detail-actor-avatar {
-  background: #4f5fd6;
-  color: #f7f7f2;
+  background: var(--accent);
+  color: var(--primary-foreground);
 }
 
 .task-detail-actor-copy {
@@ -448,8 +448,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 999px;
-  background: #4f5fd6;
-  color: #f7f7f2;
+  background: var(--accent);
+  color: var(--primary-foreground);
   font-size: 8px;
   font-weight: 720;
   font-style: normal;

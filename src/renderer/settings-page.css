@@ -225,42 +225,6 @@
   white-space: nowrap;
 }
 
-.settings-select {
-  min-width: 112px;
-  min-height: 34px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 0 24px 0 12px;
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-
-.settings-select:focus-visible,
-.settings-action-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
-  outline-offset: 2px;
-}
-
-.settings-action-button {
-  min-height: 32px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 0 12px;
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-}
-
-.settings-action-button:hover {
-  background: var(--panel-raised);
-}
-
 .settings-scroll-edge {
   position: absolute;
   z-index: 5;
@@ -411,25 +375,6 @@
   box-shadow: none;
 }
 
-.model-wizard-back {
-  display: inline-flex;
-  width: fit-content;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  padding: 2px 0;
-  color: var(--text-dim);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.model-wizard-back:hover {
-  color: var(--text);
-}
-
 .model-wizard-heading {
   display: grid;
   gap: 8px;
@@ -572,34 +517,6 @@
   gap: 8px;
 }
 
-.provider-choice-grid button {
-  display: flex;
-  min-width: 0;
-  min-height: 48px;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  padding: 8px;
-  color: var(--text-dim);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-}
-
-.provider-choice-grid button:hover {
-  border-color: var(--line);
-  background: var(--panel-raised);
-  color: var(--text);
-}
-
-.provider-choice-grid button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
-  outline-offset: 2px;
-}
-
 .provider-choice-mark {
   display: grid;
   width: 30px;
@@ -687,19 +604,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.model-connect-existing button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--danger);
-  cursor: pointer;
-  font: inherit;
-  font-size: 10px;
 }
 
 .model-wizard-actions {
@@ -833,38 +737,14 @@
 }
 
 
-.settings-page-nav-group button:active,
-.settings-action-button:active,
-.provider-choice-grid button:active,
-.model-wizard-back:active {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-
-/* beui motion Select triggers inherit the settings surface and control scale. */
 .settings-page .settings-select-root,
 .settings-page .model-select-root {
   width: 100%;
+  min-width: 0;
 }
 
-.settings-page .beui-select-trigger {
-  min-height: 34px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 0 12px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.settings-page .beui-select-trigger:hover {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
-  background: var(--panel);
-}
-
-.settings-page .beui-select-trigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
-  outline-offset: 2px;
+.settings-row-control > .settings-select-root {
+  width: 180px;
 }
 
 .settings-page .model-default-select {

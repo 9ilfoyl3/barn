@@ -7,6 +7,7 @@ import { AnimatedStatusIcon } from './components/AnimatedStatusIcon'
 import { ActionSwapRollText } from './components/beui/components/motion/action-swap-roll'
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from './components/beui/lib/ease'
 import { cn } from './components/beui/lib/utils'
+import { Button } from './components/Button'
 import { isExecutingTask } from './message-activity'
 import { taskElapsedLabel, taskProgressLabel, useProgressClock } from './task-progress'
 
@@ -60,10 +61,12 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
       className="conversation-task-dock beui-task-todo"
       data-collapsed={collapsed ? 'true' : 'false'}
     >
-      <button
+      <Button
         aria-expanded={!collapsed}
         className="beui-task-todo-heading"
+        size="sm"
         type="button"
+        variant="ghost"
         onClick={() => setCollapsed((value) => !value)}
       >
         <span className="beui-task-todo-heading-icon" aria-hidden="true">
@@ -88,7 +91,7 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
         >
           <ChevronDown size={14} />
         </motion.span>
-      </button>
+      </Button>
 
       <AnimatePresence initial={false} mode="popLayout">
         {!collapsed && (
@@ -134,10 +137,12 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
                               layout: SPRING_LAYOUT,
                             }}
                       >
-                        <button
+                        <Button
                           className="beui-task-todo-row"
                           data-status={status}
+                          size="sm"
                           type="button"
+                          variant="ghost"
                           onClick={() => onOpenTask(task)}
                         >
                           <TodoStatusMark progress={todoProgress(task, progress)} status={status} />
@@ -158,7 +163,7 @@ export function ConversationTaskDock({ tasks, progressByTask, onOpenTask }: Conv
                             />
                           </span>
                           {detail.length > 0 && <span className="beui-task-todo-detail">{detail}</span>}
-                        </button>
+                        </Button>
                       </motion.li>
                     )
                   })}

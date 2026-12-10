@@ -41,6 +41,8 @@ test('creates a Barn identity on a single onboarding screen', async () => {
     await nameInput.fill('小林')
     await expect(enter).toBeVisible()
     await expect(enter).toBeEnabled()
+    await expect(enter).toHaveCSS('border-radius', '999px')
+    await expect(page.locator('.onboarding__name-field .barn-input-field')).toHaveCSS('border-radius', '999px')
     await expect(page.locator('.onboarding__name-row')).toHaveClass(/is-ready/)
     await expect(page.locator('[data-useanimations]')).toBeVisible()
     await page.waitForTimeout(700)

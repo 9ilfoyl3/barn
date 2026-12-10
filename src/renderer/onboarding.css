@@ -1,12 +1,12 @@
 .onboarding {
-  --onboarding-ink: #171715;
-  --onboarding-muted: rgba(23, 23, 21, 0.56);
-  --onboarding-faint: rgba(23, 23, 21, 0.36);
-  --onboarding-line: rgba(23, 23, 21, 0.12);
+  --onboarding-ink: #0a0a0c;
+  --onboarding-muted: color-mix(in srgb, var(--onboarding-ink) 56%, #ffffff);
+  --onboarding-faint: color-mix(in srgb, var(--onboarding-ink) 36%, #ffffff);
+  --onboarding-line: color-mix(in srgb, var(--onboarding-ink) 12%, transparent);
   --onboarding-glass-tint: rgba(255, 255, 255, 0.84);
   --onboarding-glass-tint-hover: rgba(255, 255, 255, 0.96);
-  --onboarding-shadow: rgba(23, 23, 21, 0.12);
-  --onboarding-accent-shadow: color-mix(in srgb, #4f5fd6 34%, transparent);
+  --onboarding-shadow: color-mix(in srgb, var(--onboarding-ink) 12%, transparent);
+  --onboarding-accent-shadow: color-mix(in srgb, var(--accent) 34%, transparent);
   position: relative;
   display: grid;
   min-height: 100dvh;
@@ -79,8 +79,8 @@
   place-items: center;
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 24%;
-  background: #20201e;
-  color: #f7f7f2;
+  background: var(--onboarding-ink);
+  color: #ffffff;
   box-shadow:
     0 24px 60px rgba(23, 23, 21, 0.12),
     0 4px 12px rgba(23, 23, 21, 0.06),

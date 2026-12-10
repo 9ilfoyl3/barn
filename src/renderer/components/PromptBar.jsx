@@ -21,6 +21,7 @@ import {
 } from '@hugeicons/core-free-icons';
 import { promptTextSegments } from '../composer-links';
 import { AttachmentStrip } from '../AttachmentStrip';
+import { Button } from './Button';
 import './PromptBar.css';
 
 const ARROW_UP = [12, 4.5, 18.5, 11, 14.25, 11, 14.25, 19.5, 9.75, 19.5, 9.75, 11, 5.5, 11];
@@ -298,10 +299,10 @@ export default function PromptBar({
   accessModeLabel = 'Access',
   accessModesLabel = 'How Barn should operate',
   accessModeScopeLabel = '',
-  background = '#27272a',
-  color = '#f5f5f5',
-  menuBackground = '#323236',
-  sparkColor = '#b39dff',
+  background = 'var(--composer-bg)',
+  color = 'var(--text)',
+  menuBackground = 'var(--panel-raised)',
+  sparkColor = 'var(--accent)',
   sparkBoost = 1,
   width = 400,
   radius = 16,
@@ -876,12 +877,14 @@ export default function PromptBar({
               </div>
               <span ref={glowRef} className="prompt-bar__glow" aria-hidden="true" />
               {accessModes.map((mode, i) => (
-                <button
+                <Button
                   key={mode.key}
                   ref={el => {
                     rowRefs.current[i] = el;
                   }}
                   type="button"
+                  size="sm"
+                  variant="ghost"
                   role="option"
                   aria-selected={mode.key === selectedAccessMode?.key}
                   className="prompt-bar__row prompt-bar__access-row"
@@ -904,7 +907,7 @@ export default function PromptBar({
                   <span className="prompt-bar__row-check" data-on={mode.key === selectedAccessMode?.key ? '' : undefined}>
                     <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} />
                   </span>
-                </button>
+                </Button>
               ))}
             </>
           ) : open === 'effort' ? (
@@ -954,12 +957,14 @@ export default function PromptBar({
             <>
               <span ref={glowRef} className="prompt-bar__glow" aria-hidden="true" />
               {list.map((row, i) => (
-                <button
+                <Button
                   key={row.key}
                   ref={el => {
                     rowRefs.current[i] = el;
                   }}
                   type="button"
+                  size="sm"
+                  variant="ghost"
                   role="option"
                   aria-selected={i === cursor}
                   className="prompt-bar__row"
@@ -978,7 +983,7 @@ export default function PromptBar({
                       </span>
                     </>
                   ) : null}
-                </button>
+                </Button>
               ))}
               {list.length === 0 ? <div className="prompt-bar__empty">No matches for “{query}”</div> : null}
             </>
@@ -1056,9 +1061,11 @@ export default function PromptBar({
         />
 
         <div className="prompt-bar__bar">
-          <button
+          <Button
             type="button"
             className="prompt-bar__tool"
+            size="icon"
+            variant="ghost"
             aria-label={addLabel}
             aria-expanded={plusOpen}
             data-on={plusOpen ? '' : undefined}
@@ -1074,11 +1081,13 @@ export default function PromptBar({
             }}
           >
             <HugeiconsIcon icon={PlusSignIcon} size={16} strokeWidth={2} />
-          </button>
+          </Button>
           {accessModes.length > 0 ? (
-            <button
+            <Button
               type="button"
               className="prompt-bar__pick prompt-bar__access"
+              size="sm"
+              variant="ghost"
               aria-label={accessModeLabel}
               aria-expanded={accessOpen}
               data-on={accessOpen ? '' : undefined}
@@ -1101,13 +1110,15 @@ export default function PromptBar({
               />
               <span>{selectedAccessMode?.name ?? accessModeLabel}</span>
               <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={2.4} />
-            </button>
+            </Button>
           ) : null}
           <span className="prompt-bar__spacer" />
           {models.length > 0 ? (
-            <button
+            <Button
               type="button"
               className="prompt-bar__pick"
+              size="sm"
+              variant="ghost"
               aria-label={modelsLabel}
               aria-expanded={modelOpen}
               data-on={modelOpen ? '' : undefined}
@@ -1124,12 +1135,14 @@ export default function PromptBar({
             >
               <span>{selectedModel.name}</span>
               <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={2.4} />
-            </button>
+            </Button>
           ) : null}
           {efforts.length > 0 ? (
-            <button
+            <Button
               type="button"
               className="prompt-bar__pick"
+              size="sm"
+              variant="ghost"
               aria-label={effortLabel}
               aria-expanded={effortOpen}
               data-on={effortOpen ? '' : undefined}
@@ -1146,12 +1159,14 @@ export default function PromptBar({
             >
               <HugeiconsIcon icon={SparklesIcon} size={13} strokeWidth={2} />
               <span>{level}</span>
-            </button>
+            </Button>
           ) : null}
           {onDictate ? (
-            <button
+            <Button
               type="button"
               className="prompt-bar__tool"
+              size="icon"
+              variant="ghost"
               aria-label={listening ? 'Stop dictation' : 'Dictate'}
               aria-pressed={listening}
               data-on={listening ? '' : undefined}
@@ -1167,11 +1182,13 @@ export default function PromptBar({
               ) : (
                 <HugeiconsIcon icon={Mic01Icon} size={15} strokeWidth={2} />
               )}
-            </button>
+            </Button>
           ) : null}
-          <button
+          <Button
             type="button"
             className="prompt-bar__send"
+            size="icon"
+            variant="primary"
             disabled={!armed}
             aria-label={busy ? stopLabel : sendLabel}
             data-armed={armed ? '' : undefined}
@@ -1187,7 +1204,7 @@ export default function PromptBar({
             }}
           >
             <SendGlyph busy={busy} morphDuration={morphDuration} squash={squash} tilt={tilt} />
-          </button>
+          </Button>
         </div>
       </div>
     </div>

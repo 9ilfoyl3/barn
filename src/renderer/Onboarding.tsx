@@ -15,7 +15,11 @@ interface OnboardingProps {
   onComplete: (name: string) => void
 }
 
-const GRADIENT_COLORS = ['#4f5fd6', '#8b6cf6', '#38bdf8']
+const GRADIENT_COLORS = [
+  'var(--accent)',
+  'color-mix(in srgb, var(--accent) 70%, var(--foreground))',
+  'color-mix(in srgb, var(--accent) 35%, var(--background))',
+]
 const LOG_IN_SPEED = 1.6
 const LOG_IN_ANIMATION = logIn.animationData as { fr: number; ip: number; op: number }
 const LOG_IN_DURATION_MS = Math.ceil(
@@ -55,7 +59,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     <main className="onboarding" aria-label={t('onboarding.label')}>
       <div className="onboarding__background" aria-hidden="true">
         <Dither
-          waveColor="#0c0c0c"
+          waveColor="#0a0a0c"
           backgroundColor="#ffffff"
           ditherMode="noise"
           pixelSize={1}

@@ -199,7 +199,6 @@ export function SideChatView({
               icon: <Paperclip size={15} />,
             }]}
             aria-label={t('sideChat.input')}
-            className="barn-prompt-input"
             disabled={modelSelectionBusy || !ready}
             leadingAction={(
               <ModelPicker

@@ -18,7 +18,7 @@
   gap: 10px;
   margin-top: 8px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: var(--radius-card);
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--panel-raised) 72%, transparent), transparent 62%),
     var(--panel);
@@ -127,7 +127,7 @@
   display: grid;
   margin-bottom: 8px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--panel) 90%, var(--canvas));
   box-shadow: var(--card-shadow);
   overflow: hidden;
@@ -145,26 +145,12 @@
   display: flex;
   width: 100%;
   min-height: 44px;
+  height: auto;
+  justify-content: flex-start;
   align-items: center;
   gap: 9px;
-  border: 0;
-  border-radius: 15px;
-  background: transparent;
   padding: 0 13px;
-  color: var(--text-dim);
-  cursor: pointer;
   text-align: left;
-}
-
-.beui-task-todo-heading:hover {
-  background: color-mix(in srgb, var(--panel-raised) 58%, transparent);
-  color: var(--text);
-}
-
-.beui-task-todo-heading:focus-visible,
-.beui-task-todo-row:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
-  outline-offset: -2px;
 }
 
 .beui-task-todo-heading-icon {
@@ -247,21 +233,13 @@
   display: flex;
   width: 100%;
   min-height: 36px;
+  height: auto;
   min-width: 0;
+  justify-content: flex-start;
   align-items: center;
   gap: 8px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
   padding: 4px 7px;
-  color: var(--text-dim);
-  cursor: pointer;
   text-align: left;
-}
-
-.beui-task-todo-row:hover {
-  background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
-  color: var(--text);
 }
 
 .beui-task-todo-status {

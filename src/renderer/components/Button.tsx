@@ -6,7 +6,6 @@ import {
   type ButtonState,
   type ButtonVariant,
 } from './beui/components/motion/button'
-import './button.css'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
@@ -19,7 +18,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const PRIMARY = /\b(primary|primary-button|send-button|skills-primary-button)\b/
-const OUTLINE = /\b(outline|outline-button|secondary-button|danger-button)\b/
+const SECONDARY = /\b(secondary|secondary-button|settings-action-button|danger-button)\b/
+const OUTLINE = /\b(outline|outline-button)\b/
 const GHOST = /\b(ghost|quiet|icon-button|icon|tab|menu|row|command|suggestion|back|close|link|chip|toolbar|main|open|option|acknowledge)\b/
 const ACTIVE = /\b(active|selected|current|pressed)\b/
 const ICON = /\b(icon-button|icon|close|send-button|toolbar)\b/
@@ -28,6 +28,7 @@ const SMALL = /\b(compact|small|sm|tab|chip|menu|suggestion|toolbar|back)\b/
 
 function inferVariant(className: string, active: boolean): ButtonVariant {
   if (PRIMARY.test(className)) return 'primary'
+  if (SECONDARY.test(className)) return active ? 'primary' : 'secondary'
   if (OUTLINE.test(className)) return 'outline'
   if (GHOST.test(className) || active) return active ? 'secondary' : 'ghost'
   return 'secondary'
@@ -60,7 +61,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     || props['aria-selected'] === true
   const resolvedVariant = variant ?? inferVariant(classText, active)
   const resolvedSize = size ?? inferSize(classText)
-  const tone = /\b(danger|destructive)\b/.test(classText) ? 'danger' : undefined
   const shared = {
     ...props,
     ref,
@@ -72,10 +72,17 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     'data-beui-variant': resolvedVariant,
     'data-beui-size': resolvedSize,
     ...(CONTENT.test(classText) ? { 'data-beui-layout': 'content' } : {}),
-    ...(tone === undefined ? {} : { 'data-tone': tone }),
   }
 
   if (state !== undefined) {
+    if (state === 'idle') {
+      return (
+        <BeuiButton {...(shared as unknown as ComponentProps<typeof BeuiButton>)}>
+          {icon === undefined ? null : icon}
+          {children}
+        </BeuiButton>
+      )
+    }
     return (
       <StatefulButton
         {...(shared as unknown as ComponentProps<typeof StatefulButton>)}

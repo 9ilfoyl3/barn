@@ -113,7 +113,7 @@ export function Card({
         data-slot="card"
         data-selected={selected || undefined}
         className={cn(
-          "relative flex flex-col rounded-2xl border text-card-foreground",
+          "relative flex flex-col rounded-[14px] border text-card-foreground",
           "transition-[border-color,box-shadow,background-color] duration-200",
           VARIANT_CLASS[variant],
           ROOT_SIZE_CLASS[size],
