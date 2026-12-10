@@ -241,10 +241,11 @@
 
 .skill-dialog-backdrop {
   position: fixed;
-  z-index: 120;
-  inset: 0;
+  z-index: 850;
+  inset: var(--app-topbar-height) 0 0;
   display: grid;
   place-items: center;
+  overflow-y: auto;
   background: var(--overlay);
   padding: 24px;
 }
@@ -253,7 +254,7 @@
 .skill-editor-dialog {
   display: grid;
   width: min(680px, 100%);
-  max-height: min(760px, calc(100vh - 48px));
+  max-height: min(720px, calc(100dvh - var(--app-topbar-height) - 48px));
   gap: 16px;
   overflow: hidden;
   border: 1px solid var(--line-strong);
@@ -407,10 +408,11 @@
 
 .skill-detail-backdrop {
   position: fixed;
-  z-index: 120;
-  inset: 0;
+  z-index: 850;
+  inset: var(--app-topbar-height) 0 0;
   display: grid;
   place-items: center;
+  overflow-y: auto;
   background: var(--overlay);
   padding: 24px;
 }
@@ -418,7 +420,7 @@
 .skill-detail-dialog {
   display: grid;
   width: min(620px, calc(100% - 48px));
-  max-height: min(840px, calc(100vh - 48px));
+  max-height: min(720px, calc(100dvh - var(--app-topbar-height) - 48px));
   min-height: 360px;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   gap: 16px;
@@ -737,7 +739,7 @@
 
   .skill-detail-dialog {
     width: 100%;
-    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - var(--app-topbar-height) - 24px);
     padding: 16px;
   }
 

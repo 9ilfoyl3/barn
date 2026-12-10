@@ -127,11 +127,108 @@ test('opens the personal secretary workspace and model configuration', async () 
       accent: 'rgb(47, 117, 195)',
     })
 
+    await window.evaluate(async () => {
+      await globalThis.window.barn.tasks.create({
+        title: 'Review the launch checklist',
+        origin: 'user',
+        status: 'proposed',
+        attachments: [{
+          name: 'launch-checklist.md',
+          path: '/tmp/launch-checklist.md',
+          size: 512,
+          kind: 'file',
+        }, {
+          name: 'CommandPalette.tsx',
+          path: '/tmp/CommandPalette.tsx',
+          size: 4096,
+          kind: 'file',
+        }, {
+          name: 'barn-command-palette-compact.png',
+          path: '/tmp/barn-command-palette-compact.png',
+          size: 8192,
+          kind: 'file',
+        }],
+      })
+      await globalThis.window.barn.tasks.create({
+        title: 'Prepare the Monday briefing',
+        origin: 'automation',
+        status: 'proposed',
+      })
+    })
+    await expect(window.locator('.task-rail')).toContainText('Review the launch checklist')
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(980, 680)
+    })
+    await window.waitForTimeout(250)
     await window.getByRole('button', { name: /Search Barn/ }).click()
     const palette = window.getByRole('dialog', { name: 'Search Barn' })
     await expect(palette).toBeVisible()
-    await expect(palette.getByRole('searchbox')).toBeFocused()
+    const commandSearch = palette.getByRole('searchbox')
+    await expect(commandSearch).toBeFocused()
+    await expect(palette.locator('.command-search-row kbd')).toHaveCount(0)
+    await expect(palette.locator('.command-search-row')).toHaveCSS('box-shadow', 'none')
+    await expect(palette.locator('.command-section-title').filter({ hasText: 'Quick actions' })).toBeVisible()
+    await expect(palette.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true')
+    await expect(palette.getByRole('tab', { name: 'All' })).toHaveCSS('cursor', 'pointer')
+    const commandRows = palette.getByRole('option')
+    await expect(commandRows.first()).toHaveAttribute('aria-selected', 'true')
+    await commandSearch.press('ArrowDown')
+    await expect(commandRows.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await palette.getByRole('tab', { name: 'Actions' }).click()
+    await expect(palette.getByRole('option', { name: /Back to Barn/ })).toBeVisible()
+    await expect(palette.getByRole('option')).toHaveCount(1)
+    await commandSearch.fill('missing action')
+    await expect(palette.getByText('No matching results')).toBeVisible()
+    await palette.getByRole('tab', { name: 'All' }).click()
+    await commandSearch.fill('launch-checklist')
+    await expect(palette.getByRole('option', { name: /launch-checklist\.md/ })).toBeVisible()
+    await commandSearch.fill('')
+    await palette.getByRole('tab', { name: 'All' }).click()
+    await expect(palette.locator('.command-section-title').filter({ hasText: 'Tasks' })).toBeVisible()
+    await expect(palette.locator('.command-section-title').filter({ hasText: 'Recent files' })).toBeVisible()
+    await expect(palette.getByRole('option', { name: /Review the launch checklist/ }).first()).toBeVisible()
+    await expect(palette.getByRole('option', { name: /launch-checklist\.md/ })).toBeVisible()
+    await expect(palette.locator('.command-row-meta')).toHaveCount(0)
+    const markdownFileRow = palette.locator('.command-row[data-file-kind="text"]', { hasText: 'launch-checklist.md' })
+    await expect(markdownFileRow).toBeVisible()
+    await expect(markdownFileRow).toHaveAttribute('data-single-line', 'true')
+    await expect(markdownFileRow.locator('small')).toHaveCount(0)
+    await expect(palette.locator('.command-row[data-file-kind="code"]', { hasText: 'CommandPalette.tsx' })).toBeVisible()
+    await expect(palette.locator('.command-row[data-file-kind="image"]', { hasText: 'barn-command-palette-compact.png' })).toBeVisible()
+    const allHeight = await palette.evaluate((element) => element.getBoundingClientRect().height)
+    await palette.getByRole('tab', { name: 'Tasks' }).click()
+    const tasksHeight = await palette.evaluate((element) => element.getBoundingClientRect().height)
+    expect(Math.abs(allHeight - tasksHeight)).toBeLessThanOrEqual(1)
+    await palette.getByRole('tab', { name: 'All' }).click()
+    await window.waitForTimeout(250)
+    const commandLayout = await window.evaluate(() => {
+      const topbar = document.querySelector<HTMLElement>('.app-topbar')!.getBoundingClientRect()
+      const backdropElement = document.querySelector<HTMLElement>('.command-backdrop')!
+      const backdrop = backdropElement.getBoundingClientRect()
+      const paletteRect = document.querySelector<HTMLElement>('.command-palette')!.getBoundingClientRect()
+      const topbarHit = document.elementFromPoint(topbar.left + topbar.width / 2, topbar.top + topbar.height / 2)
+      return {
+        topbarBottom: topbar.bottom,
+        backdropTop: backdrop.top,
+        backdropBottom: backdrop.bottom,
+        topbarMasked: topbarHit?.closest('.command-backdrop') === backdropElement,
+        paletteTop: paletteRect.top,
+        paletteBottom: paletteRect.bottom,
+        viewportHeight: document.documentElement.clientHeight,
+      }
+    })
+    expect(commandLayout.backdropTop).toBe(0)
+    expect(commandLayout.backdropBottom).toBe(commandLayout.viewportHeight)
+    expect(commandLayout.topbarMasked).toBe(true)
+    expect(commandLayout.paletteTop).toBeGreaterThan(commandLayout.topbarBottom)
+    expect(commandLayout.paletteBottom).toBeLessThanOrEqual(commandLayout.viewportHeight)
+    await window.screenshot({ path: 'test-results/barn-command-palette-compact.png', fullPage: true })
     await palette.getByRole('button', { name: 'Close' }).click()
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setSize(1440, 900)
+    })
+    await window.waitForTimeout(250)
 
     await window.locator('.account-row').click()
     await expect(window.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
@@ -151,6 +248,11 @@ test('opens the personal secretary workspace and model configuration', async () 
       foreground: 'rgb(247, 247, 248)',
       accent: 'rgb(115, 169, 232)',
     })
+    await window.getByRole('button', { name: /Search Barn/ }).click()
+    await expect(palette).toBeVisible()
+    await window.waitForTimeout(200)
+    await window.screenshot({ path: 'test-results/barn-command-palette-dark.png', fullPage: true })
+    await palette.getByRole('button', { name: 'Close' }).click()
     await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light' })
     await expect(window.locator('html')).toHaveAttribute('data-theme', 'light')
     await window.screenshot({ path: 'test-results/barn-personal-secretary.png', fullPage: true })

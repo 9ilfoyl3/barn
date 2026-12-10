@@ -59,6 +59,23 @@ test('manages local skills from the Plugins page and exposes them to the Agent b
     const discoveredDetail = page.getByRole('dialog', { name: 'Launch checklist' })
     await expect(discoveredDetail).toContainText('Skill')
     await expect(discoveredDetail).toContainText('Prepare a launch readiness checklist.')
+    const skillDialogLayout = await page.evaluate(() => {
+      const topbar = document.querySelector<HTMLElement>('.app-topbar')!.getBoundingClientRect()
+      const backdrop = document.querySelector<HTMLElement>('.skill-detail-backdrop')!.getBoundingClientRect()
+      const dialog = document.querySelector<HTMLElement>('.skill-detail-dialog')!.getBoundingClientRect()
+      return {
+        topbarBottom: topbar.bottom,
+        backdropTop: backdrop.top,
+        dialogTop: dialog.top,
+        dialogBottom: dialog.bottom,
+        dialogHeight: dialog.height,
+        viewportHeight: document.documentElement.clientHeight,
+      }
+    })
+    expect(skillDialogLayout.backdropTop).toBeGreaterThanOrEqual(skillDialogLayout.topbarBottom)
+    expect(skillDialogLayout.dialogTop).toBeGreaterThanOrEqual(skillDialogLayout.topbarBottom)
+    expect(skillDialogLayout.dialogBottom).toBeLessThanOrEqual(skillDialogLayout.viewportHeight)
+    expect(skillDialogLayout.dialogHeight).toBeLessThanOrEqual(720)
     await discoveredDetail.getByRole('button', { name: 'More actions' }).click()
     await discoveredDetail.getByRole('menuitem', { name: 'Resources' }).click()
     await discoveredDetail.getByRole('button', { name: 'references/checklist.md' }).click()
