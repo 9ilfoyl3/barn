@@ -6,7 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CircleHelp,
-  MessageSquareText,
+  MessageCircle,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -321,7 +321,7 @@ export function ApprovalCard({
             questionMode ? (
               <CircleHelp className="size-4" />
             ) : (
-              <MessageSquareText className="size-4" />
+              <MessageCircle className="size-4" />
             )
           ) : status === "rejected" ? (
             <X className="size-4" />

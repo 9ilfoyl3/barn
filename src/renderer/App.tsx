@@ -2095,12 +2095,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       <CommandPalette
         open={commandOpen}
         tasks={workTasks}
+        attachments={attachments}
         onClose={() => setCommandOpen(false)}
         onOpenTask={openTask}
-        onOpenTasks={() => {
-          setCommandOpen(false)
-          navigateToLocation({ view: 'tasks' })
-        }}
+        onOpenHome={() => navigateToLocation({ view: 'conversation' })}
+        onOpenFile={(path) => void openArtifact(path)}
       />
 
       <AppToaster />
