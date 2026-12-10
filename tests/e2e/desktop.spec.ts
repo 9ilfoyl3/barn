@@ -360,7 +360,10 @@ test('navigates app history and toggles the sidebar from the top bar', async () 
     const workspaceBox = await page.getByTestId('workspace-shell').boundingBox()
     const shellBox = await shell.boundingBox()
     if (workspaceBox === null || shellBox === null) throw new Error('Workspace shell is not visible')
-    expect(workspaceBox.x).toBeLessThan(12)
+    const leftGutter = workspaceBox.x - shellBox.x
+    const rightGutter = shellBox.x + shellBox.width - (workspaceBox.x + workspaceBox.width)
+    expect(leftGutter).toBeGreaterThanOrEqual(7)
+    expect(Math.abs(leftGutter - rightGutter)).toBeLessThanOrEqual(1)
     expect(workspaceBox.width).toBeGreaterThan(shellBox.width - 20)
     await page.screenshot({ path: 'test-results/barn-topbar-sidebar-hidden.png', fullPage: true })
 
