@@ -71,42 +71,6 @@
   gap: 6px;
 }
 
-.task-toolbar-button {
-  display: grid;
-  width: 31px;
-  height: 31px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  padding: 0;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.task-toolbar-button:hover:not(:disabled),
-.task-toolbar-button.active {
-  border-color: var(--line-strong);
-  background: var(--panel-raised);
-  color: var(--text);
-}
-
-.task-toolbar-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.task-toolbar-button:focus-visible,
-.task-create-button:focus-visible,
-.task-filter-option:focus-visible,
-.task-card-open:focus-visible,
-.task-action:focus-visible,
-.task-dialog-close:focus-visible,
-.task-instructions textarea:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 68%, transparent);
-  outline-offset: 2px;
-}
-
 .task-toolbar-spin {
   animation: secretary-spin 1.2s linear infinite;
 }
@@ -156,29 +120,6 @@
 .task-filter-option > span:last-child {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
-}
-
-.task-create-button {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--accent);
-  padding: 0 13px;
-  color: #fff;
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 590;
-  white-space: nowrap;
-}
-
-.task-create-button:hover {
-  background: var(--accent-strong);
-  color: #fff;
 }
 
 .task-center-board-shell {
@@ -297,7 +238,7 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 3%, transparent);
   transition:
@@ -442,8 +383,8 @@
   height: 19px;
   place-items: center;
   border-radius: 999px;
-  background: #4f5fd6;
-  color: #f7f7f2;
+  background: var(--accent);
+  color: var(--primary-foreground);
 }
 
 .task-card-updated {
@@ -482,53 +423,6 @@
 .task-column-inProgress .task-card-card:focus-within .task-card-actions {
   opacity: 1;
   pointer-events: auto;
-}
-
-.task-action {
-  display: inline-flex;
-  min-height: 27px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--panel);
-  padding: 0 9px;
-  color: var(--text-dim);
-  cursor: pointer;
-  font: inherit;
-  font-size: 10px;
-  font-weight: 550;
-  white-space: nowrap;
-  transition:
-    border-color 140ms ease,
-    background 140ms ease,
-    color 140ms ease;
-}
-
-.task-action:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
-  background: var(--panel-raised);
-  color: var(--text);
-}
-
-.task-action.primary {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
-  color: var(--accent);
-}
-
-.task-action.quiet {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-faint);
-}
-
-.task-action:disabled {
-  border-color: var(--line);
-  background: var(--disabled-surface);
-  color: var(--text-faint);
-  cursor: default;
 }
 
 .task-status {
@@ -600,7 +494,7 @@
   display: grid;
   gap: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  border-radius: 11px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   padding: 12px 14px;
 }
@@ -682,17 +576,10 @@
 }
 
 .task-instructions textarea {
+  display: block;
   width: 100%;
   min-height: 78px;
   resize: vertical;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 9px 10px;
-  color: var(--text);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 .task-instructions-actions {
@@ -764,7 +651,7 @@
 
 .task-loading-card {
   height: 142px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
 }
 
 .task-dialog-backdrop {
@@ -808,24 +695,6 @@
   letter-spacing: -0.025em;
 }
 
-.task-dialog-close {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-}
-
-.task-dialog-close:hover {
-  border-color: var(--line);
-  background: var(--panel-raised);
-  color: var(--text);
-}
-
 .task-dialog > label {
   display: grid;
   gap: 6px;
@@ -833,28 +702,9 @@
   font-size: 10px;
 }
 
-.task-dialog input,
-.task-dialog textarea {
-  width: 100%;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  background: var(--panel-raised);
-  padding: 9px 10px;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 .task-dialog textarea {
   min-height: 128px;
   resize: vertical;
-}
-
-.task-dialog input:focus-visible,
-.task-dialog textarea:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--line-strong));
-  outline: 2px solid color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .task-dialog-actions {

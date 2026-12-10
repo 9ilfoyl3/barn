@@ -55,10 +55,10 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5 rounded-md",
-  md: "h-10 px-5 text-sm gap-2 rounded-md",
-  lg: "h-12 px-6 text-base gap-2 rounded-md",
-  icon: "h-8 w-8 rounded-md",
+  sm: "h-8 px-3 text-xs gap-1.5 rounded-[10px]",
+  md: "h-10 px-5 text-sm gap-2 rounded-[10px]",
+  lg: "h-12 px-6 text-base gap-2 rounded-[10px]",
+  icon: "h-8 w-8 rounded-[10px]",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -108,9 +108,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         transition={SPRING_PRESS}
         onPointerDown={handlePointerDown}
         className={cn(
-          "inline-flex items-center justify-center font-medium select-none",
+          "inline-flex cursor-pointer items-center justify-center font-medium select-none",
           "transition-colors",
-          "disabled:pointer-events-none disabled:opacity-50",
+          "cursor-pointer disabled:cursor-default disabled:pointer-events-none disabled:opacity-50",
           ripple && "relative overflow-hidden",
           VARIANT_CLASS[variant],
           SIZE_CLASS[size],

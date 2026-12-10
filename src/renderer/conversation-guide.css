@@ -52,13 +52,8 @@
   flex-direction: column;
 }
 
-:root {
-  --chat-user-bubble: light-dark(#4053e8, #8996ff);
-}
-
 .secretary-shell .chat-message.user {
   border: 0;
-  background: var(--chat-user-bubble);
 }
 
 .secretary-shell .chat-message.assistant {

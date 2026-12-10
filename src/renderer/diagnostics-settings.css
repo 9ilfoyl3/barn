@@ -102,22 +102,6 @@
   font-size: 11px;
 }
 
-.diagnostics-retention-actions input {
-  width: 100%;
-  min-height: 40px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 8px 12px;
-  color: var(--text);
-  font-size: 13px;
-}
-
-.diagnostics-retention-actions input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
-  outline-offset: 2px;
-}
-
 .diagnostics-retention small,
 .diagnostics-path,
 .diagnostics-muted {

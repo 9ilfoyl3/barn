@@ -306,7 +306,7 @@ export function MorphPopoverContent({
             variants={clip}
             style={{ borderRadius: radius }}
             className={cn(
-              "overflow-hidden border border-border bg-background",
+              "overflow-hidden border border-border bg-card",
               className,
             )}
           >

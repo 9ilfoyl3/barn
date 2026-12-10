@@ -126,12 +126,8 @@
   height: var(--dock-base);
   margin: 0;
   padding: 0;
-  border: 0;
-  background: none;
   color: var(--dock-ink);
   font: inherit;
-  cursor: pointer;
-  outline: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   -webkit-user-select: none;

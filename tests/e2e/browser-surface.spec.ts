@@ -44,7 +44,18 @@ test('opens a real browser split without mounting an idle agent screen', async (
     await expect(browserToggle).toBeVisible()
     await expect(browserToggle).toHaveAttribute('aria-pressed', 'true')
     await expect(browserToggle).toHaveClass(/active/)
-    await expect(browserToggle).toHaveCSS('color', 'rgb(255, 255, 255)')
+    const accentColor = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--accent)'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })
+    await page.mouse.move(320, 500)
+    await page.waitForTimeout(200)
+    await expect(browserToggle).toHaveCSS('color', accentColor)
+    await expect(browserToggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(panel.getByRole('button', { name: 'Close browser' })).toHaveCount(0)
     await expect(page.locator('.browser-newtab')).toBeVisible()
     await expect(page.locator('.today-home-column')).toHaveCount(0)

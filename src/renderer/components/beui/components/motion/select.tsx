@@ -220,7 +220,7 @@ export function SelectTrigger({ className, ariaLabel, children }: SelectTriggerP
       // Keep the trigger fully rounded while the detached panel animates open.
       initial={false}
       className={cn(
-        "relative z-10 flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors",
+        "relative z-10 flex w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-card px-3 py-2 text-sm text-foreground outline-none transition-colors",
         "hover:border-(--color-border-strong) focus-visible:ring-2 focus-visible:ring-foreground/20",
         "disabled:pointer-events-none disabled:opacity-50",
         className,
@@ -249,7 +249,11 @@ export function SelectValue({ placeholder, className }: SelectValueProps) {
   const label = ctx.labelFor(ctx.value);
   return (
     <span
-      className={cn(label ? "text-foreground" : "text-muted-foreground", className)}
+      className={cn(
+        "min-w-0 flex-1 truncate whitespace-nowrap text-left",
+        label ? "text-foreground" : "text-muted-foreground",
+        className,
+      )}
     >
       {label ?? placeholder ?? "Select"}
     </span>
@@ -359,7 +363,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
       // flush against the trigger, then separates into its own rounded pill;
       // sits above or below depending on available space
       className={cn(
-        "absolute left-0 right-0 z-20 rounded-xl border border-border bg-background shadow-lg",
+        "absolute left-0 z-20 w-max min-w-full max-w-[calc(100vw-2rem)] rounded-[14px] border border-border bg-card shadow-lg",
         isTop ? "bottom-full" : "top-full",
         className,
       )}
@@ -369,7 +373,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
         variants={ctx.reduce ? undefined : LIST_VARIANTS}
         initial={false}
         animate={open ? "show" : "hidden"}
-        className="p-1"
+        className="w-max min-w-full max-w-[calc(100vw-2rem)] p-1"
       >
         {children}
       </motion.div>
@@ -410,7 +414,7 @@ export function SelectItem({
         disabled={disabled}
         onClick={() => ctx.select(value)}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors",
+          "flex w-full items-center justify-between gap-2 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-left text-sm outline-none transition-colors",
           selected
             ? "bg-muted text-foreground"
             : "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:bg-muted",
@@ -418,7 +422,7 @@ export function SelectItem({
           className,
         )}
       >
-        {children}
+        <span className="min-w-0 truncate">{children}</span>
         {selected ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
       </button>
     </motion.li>

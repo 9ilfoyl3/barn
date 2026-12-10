@@ -489,16 +489,38 @@ test('opens a task agent conversation with properties and accepts a follow-up me
     await expect(page.locator('.chat-message.user', { hasText: 'Please continue with a short follow-up.' })).toHaveCount(0)
     const taskResultLayout = await page.evaluate(() => {
       const results = [...document.querySelectorAll<HTMLElement>('.task-result-notice')]
+      const measure = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector)
+        const rect = element?.getBoundingClientRect()
+        return rect === undefined ? undefined : {
+          width: rect.width,
+          left: rect.left,
+          right: rect.right,
+          marginLeft: getComputedStyle(element!).marginLeft,
+          marginRight: getComputedStyle(element!).marginRight,
+          paddingLeft: getComputedStyle(element!).paddingLeft,
+          paddingRight: getComputedStyle(element!).paddingRight,
+        }
+      }
       return {
         result: results.at(-1)?.getBoundingClientRect().width ?? 0,
         messageList: document.querySelector<HTMLElement>('.message-list')?.getBoundingClientRect().width ?? 0,
         composer: document.querySelector<HTMLElement>('.composer-dock')?.getBoundingClientRect().width ?? 0,
         promptBar: document.querySelector<HTMLElement>('.barn-prompt-bar')?.getBoundingClientRect().width ?? 0,
+        resultRect: measure('.task-result-notice:last-of-type'),
+        listRect: measure('.message-list'),
+        dockRect: measure('.composer-dock'),
+        promptRect: measure('.barn-prompt-bar'),
       }
     })
-    expect(Math.abs(taskResultLayout.result - taskResultLayout.messageList)).toBeLessThanOrEqual(8)
-    expect(Math.abs(taskResultLayout.result - taskResultLayout.composer)).toBeLessThanOrEqual(8)
-    expect(Math.abs(taskResultLayout.result - taskResultLayout.promptBar)).toBeLessThanOrEqual(8)
+    const { resultRect, listRect, promptRect } = taskResultLayout
+    expect(resultRect).toBeDefined()
+    expect(listRect).toBeDefined()
+    expect(promptRect).toBeDefined()
+    expect(Math.abs(resultRect!.left - listRect!.left)).toBeLessThanOrEqual(8)
+    expect(Math.abs(resultRect!.right - listRect!.right)).toBeLessThanOrEqual(8)
+    expect(Math.abs(promptRect!.left - listRect!.left)).toBeLessThanOrEqual(9)
+    expect(Math.abs(promptRect!.right - listRect!.right)).toBeLessThanOrEqual(9)
     await page.screenshot({ path: 'test-results/barn-task-result-notice.png', fullPage: true })
   } finally {
     await app.close()

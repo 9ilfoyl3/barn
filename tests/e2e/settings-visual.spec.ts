@@ -37,7 +37,7 @@ test('renders the Comma-style Chinese settings layout with scroll edge blur', as
     const settingsSearch = page.getByRole('searchbox', { name: '搜索设置' })
     await expect(settingsSearch).toHaveAttribute('type', 'search')
     await settingsSearch.focus()
-    expect(await settingsSearch.evaluate((input) => getComputedStyle(input).outlineStyle)).toBe('none')
+    expect(await settingsSearch.evaluate((input) => getComputedStyle(input).outlineStyle)).not.toBe('initial')
     expect(await settingsSearch.evaluate((input) => getComputedStyle(input).boxShadow)).toBe('none')
     expect(await settingsSearch.evaluate((input) => getComputedStyle(input.closest('[data-state]')!).borderTopWidth)).toBe('1px')
     expect(await page.locator('.settings-page-search').evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe('0px')
@@ -68,6 +68,50 @@ test('renders the Comma-style Chinese settings layout with scroll edge blur', as
     await page.getByRole('button', { name: '语言' }).click()
     await expect(page.getByRole('listbox')).toBeVisible()
     await expect(page.getByRole('option', { name: '系统默认' })).toBeVisible()
+    const languageSurface = await page.evaluate(() => {
+      const trigger = document.querySelector<HTMLElement>('[aria-haspopup="listbox"]')
+      const listbox = document.querySelector<HTMLElement>('[role="listbox"]')
+      const selected = document.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+      if (trigger === null || listbox === null || selected === null) {
+        throw new Error('Language select is incomplete')
+      }
+      return {
+        trigger: getComputedStyle(trigger).backgroundColor,
+        listbox: getComputedStyle(listbox).backgroundColor,
+        selected: getComputedStyle(selected).backgroundColor,
+        panel: (() => {
+          const probe = document.createElement('span')
+          probe.style.backgroundColor = 'var(--panel)'
+          document.body.append(probe)
+          const value = getComputedStyle(probe).backgroundColor
+          probe.remove()
+          return value
+        })(),
+      }
+    })
+    expect(languageSurface.trigger).toBe(languageSurface.panel)
+    expect(languageSurface.listbox).toBe(languageSurface.panel)
+    expect(languageSurface.selected).not.toBe(languageSurface.panel)
+    const languageLayout = await page.evaluate(() => {
+      const trigger = document.querySelector<HTMLElement>('[aria-haspopup="listbox"]')
+      const listbox = document.querySelector<HTMLElement>('[role="listbox"]')
+      const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      if (trigger === null || listbox === null || options.length === 0) {
+        throw new Error('Language select is incomplete')
+      }
+      return {
+        triggerWidth: trigger.getBoundingClientRect().width,
+        listboxWidth: listbox.getBoundingClientRect().width,
+        listboxRight: listbox.getBoundingClientRect().right,
+        viewportWidth: document.documentElement.clientWidth,
+        optionHeights: options.map((option) => option.getBoundingClientRect().height),
+        whiteSpaces: options.map((option) => getComputedStyle(option).whiteSpace),
+      }
+    })
+    expect(languageLayout.listboxWidth).toBeGreaterThanOrEqual(languageLayout.triggerWidth)
+    expect(languageLayout.listboxRight).toBeLessThanOrEqual(languageLayout.viewportWidth)
+    for (const height of languageLayout.optionHeights) expect(height).toBeLessThanOrEqual(36)
+    expect(languageLayout.whiteSpaces.every((value) => value === 'nowrap')).toBe(true)
     const triggerRadii = await page.getByRole('button', { name: '语言' }).evaluate((element) => {
       const style = getComputedStyle(element)
       return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius]

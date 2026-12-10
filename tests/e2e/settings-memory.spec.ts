@@ -58,14 +58,25 @@ test('refactored settings manages MEMORY.md and USER.md from the memory section'
       }
     }))
     expect(new Set(limitButtonLayout.map((button) => button.radius)).size).toBe(1)
-    expect(limitButtonLayout[0]?.radius).toBe('7px')
+    expect(limitButtonLayout[0]?.radius).toBe('10px')
     for (const button of limitButtonLayout) {
       expect(button.whiteSpace).toBe('nowrap')
       expect(button.flexShrink).toBe('0')
       expect(button.width).toBeGreaterThan(32)
-      expect(button.height).toBeLessThanOrEqual(28)
+      expect([32, 40]).toContain(button.height)
       expect(button.scrollHeight).toBeLessThanOrEqual(button.clientHeight + 1)
     }
+    const memoryCardHierarchy = await page.evaluate(() => {
+      const card = document.querySelector<HTMLElement>('.memory-entry-card, .memory-review-panel, .memory-revision-panel')
+      const button = document.querySelector<HTMLElement>('.memory-limit-editor .beui-button')
+      if (card === null || button === null) throw new Error('Memory radius targets are missing')
+      return {
+        card: getComputedStyle(card).borderRadius,
+        button: getComputedStyle(button).borderRadius,
+      }
+    })
+    expect(memoryCardHierarchy.card).toBe('14px')
+    expect(memoryCardHierarchy.button).toBe('10px')
     await page.screenshot({ path: 'test-results/barn-settings-memory-limit.png', fullPage: true })
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
