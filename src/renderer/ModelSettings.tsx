@@ -6,13 +6,21 @@ import {
   KeyRound,
   Pencil,
   Plus,
+  PlugZap,
   Sparkles,
   Trash2,
 } from 'lucide-react'
 import { TooltipButton } from './components/TooltipButton'
 import { Input } from './components/Input'
+import {
+  Alert,
+  AlertContent,
+  AlertDescription,
+  AlertIcon,
+  AlertTitle,
+} from './components/beui/components/motion/alert'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/beui/components/motion/select'
-import { notifyError, notifySuccess, useErrorToast } from './notifications'
+import { notifySuccess, useErrorToast } from './notifications'
 import {
   REASONING_EFFORTS,
   resolveReasoningEffort,
@@ -162,15 +170,11 @@ export function ModelSettings({ snapshot, onSnapshot }: ModelSettingsProps) {
             setSelectedProviderId(undefined)
             setStep('providers')
           }}
-          onSaved={(next, providerId, testResult) => {
+          onSaved={(next) => {
             onSnapshot(next)
             setSelectedProviderId(undefined)
             setStep('overview')
-            if (testResult !== undefined) {
-              if (testResult.ok) notifySuccess(t('settings.connectionSucceeded', { latency: testResult.latencyMs }))
-              else notifyError(testResult.error ?? t('settings.connectionTestFailed'))
-            }
-            void window.barn.models.getModels(providerId)
+            notifySuccess(t('settings.providerSaved'))
           }}
         />
       </div>
@@ -460,7 +464,7 @@ interface CustomProviderFormProps {
   providerConfigured: boolean
   initialDefaultModelId?: string | undefined
   onCancel(): void
-  onSaved(snapshot: ModelConfigSnapshot, providerId: string, testResult?: ModelTestResult): void
+  onSaved(snapshot: ModelConfigSnapshot, providerId: string): void
 }
 
 interface EditableModel {
@@ -505,9 +509,9 @@ function CustomProviderForm({
   )
   const [apiKey, setApiKey] = useState('')
   const [makeDefault, setMakeDefault] = useState(initialDefaultModelId !== undefined || initialProvider === undefined)
-  const [testAfterSave, setTestAfterSave] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<'save' | 'test'>()
   const [error, setError] = useState<string>()
+  const [testResult, setTestResult] = useState<ModelTestResult>()
 
   useErrorToast(error)
 
@@ -519,31 +523,21 @@ function CustomProviderForm({
       && model.input.length > 0
       && (!model.reasoning || model.reasoningEfforts.length > 0)
   })
+  const busy = busyAction !== undefined
   const canSave = !busy
     && name.trim().length > 0
     && baseUrl.trim().length > 0
     && modelsValid
-    && (!testAfterSave || providerConfigured || apiKey.trim().length > 0)
+  const canTest = !busy
+    && baseUrl.trim().length > 0
+    && modelsValid
+    && (providerConfigured || apiKey.trim().length > 0)
 
   async function save(): Promise<void> {
-    setBusy(true)
+    setBusyAction('save')
     setError(undefined)
     try {
-      const providerId = mode === 'edit' ? initialProvider?.id : (id.trim() || slugify(name))
-      if (providerId === undefined) throw new Error(t('settings.providerIdRequired'))
-      const models: CustomModelConfig[] = draftModels.map((model) => ({
-        id: model.id.trim(),
-        name: model.name.trim() || model.id.trim(),
-        contextWindow: Number(model.contextWindow),
-        maxTokens: Number(model.maxTokens),
-        reasoning: model.reasoning,
-        reasoningEfforts: model.reasoning ? model.reasoningEfforts : [],
-        input: model.input,
-      }))
-      const selectedModelId = models.some((model) => model.id === defaultModelId)
-        ? defaultModelId
-        : models[0]?.id
-      if (selectedModelId === undefined) throw new Error(t('settings.atLeastOneModel'))
+      const { providerId, models, selectedModelId } = draftProvider()
 
       let snapshot = await window.barn.models.saveCustomProvider({
         id: providerId,
@@ -565,15 +559,60 @@ function CustomProviderForm({
           reasoningEffort: resolveReasoningEffort(undefined, selectedModel?.reasoningEfforts ?? []),
         })
       }
-      const testResult = testAfterSave
-        ? await window.barn.models.testModel({ providerId, modelId: selectedModelId })
-        : undefined
-      onSaved(snapshot, providerId, testResult)
+      onSaved(snapshot, providerId)
     } catch (reason) {
       setError(errorMessage(reason, t))
     } finally {
-      setBusy(false)
+      setBusyAction(undefined)
     }
+  }
+
+  async function testConnection(): Promise<void> {
+    setBusyAction('test')
+    setError(undefined)
+    setTestResult(undefined)
+    try {
+      const { providerId, models, selectedModelId } = draftProvider()
+      const result = await window.barn.models.testCustomProvider({
+        provider: {
+          id: providerId,
+          name: name.trim() || providerId,
+          baseUrl: baseUrl.trim(),
+          api,
+          models,
+        },
+        ...(apiKey.trim().length > 0 ? { apiKey } : {}),
+        modelId: selectedModelId,
+      })
+      setTestResult(result)
+    } catch (reason) {
+      setError(errorMessage(reason, t))
+    } finally {
+      setBusyAction(undefined)
+    }
+  }
+
+  function draftProvider(): {
+    providerId: string
+    models: CustomModelConfig[]
+    selectedModelId: string
+  } {
+    const providerId = mode === 'edit' ? initialProvider?.id : (id.trim() || slugify(name))
+    if (providerId === undefined) throw new Error(t('settings.providerIdRequired'))
+    const models: CustomModelConfig[] = draftModels.map((model) => ({
+      id: model.id.trim(),
+      name: model.name.trim() || model.id.trim(),
+      contextWindow: Number(model.contextWindow),
+      maxTokens: Number(model.maxTokens),
+      reasoning: model.reasoning,
+      reasoningEfforts: model.reasoning ? model.reasoningEfforts : [],
+      input: model.input,
+    }))
+    const selectedModelId = models.some((model) => model.id === defaultModelId)
+      ? defaultModelId
+      : models[0]?.id
+    if (selectedModelId === undefined) throw new Error(t('settings.atLeastOneModel'))
+    return { providerId, models, selectedModelId }
   }
 
   function applyArkPreset(): void {
@@ -708,7 +747,6 @@ function CustomProviderForm({
             />
           </label>
         </div>
-
         <div className="model-editor-heading">
           <div>
             <span>{t('settings.modelConfiguration')}</span>
@@ -820,25 +858,53 @@ function CustomProviderForm({
               <input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />
               {t('settings.useAsDefault')}
             </label>
-            <label className="check-row">
-              <input type="checkbox" checked={testAfterSave} onChange={(event) => setTestAfterSave(event.target.checked)} />
-              {t('settings.testAfterSave')}
-            </label>
           </div>
         </div>
+        {testResult !== undefined && (
+          <div className="custom-provider-result">
+            <Alert variant={testResult.ok ? 'success' : 'destructive'}>
+              <AlertIcon />
+              <AlertContent>
+                <AlertTitle>
+                  {testResult.ok
+                    ? t('settings.connectionSucceeded', { latency: testResult.latencyMs })
+                    : t(`settings.connectionErrorKinds.${testResult.errorKind ?? 'provider'}`)}
+                </AlertTitle>
+                <AlertDescription>
+                  {t('settings.connectionTarget', {
+                    protocol: protocolLabel(testResult.protocol ?? api),
+                    baseUrl: testResult.baseUrl ?? baseUrl.trim(),
+                    modelId: testResult.modelId ?? defaultModelId,
+                  })}
+                </AlertDescription>
+              </AlertContent>
+            </Alert>
+          </div>
+        )}
       </div>
       <div className="form-actions">
-        <Button className="secondary-button" type="button" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button
-          className="primary-button"
-          type="button"
-          disabled={!canSave}
-          state={busy ? 'loading' : 'idle'}
-          loadingText={t('settings.configuring')}
-          onClick={() => void save()}
-        >
-          {mode === 'edit' ? t('settings.saveChanges') : t('settings.saveAndTest')}
-        </Button>
+        <div className="form-actions-content">
+          <Button className="secondary-button" type="button" onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button
+            className="secondary-button"
+            type="button"
+            disabled={!canTest}
+            state={busyAction === 'test' ? 'loading' : 'idle'}
+            loadingText={t('settings.testingConnection')}
+            icon={<PlugZap size={14} aria-hidden="true" />}
+            onClick={() => void testConnection()}
+          >{t('settings.testConnection')}</Button>
+          <Button
+            className="primary-button"
+            type="button"
+            disabled={!canSave}
+            state={busyAction === 'save' ? 'loading' : 'idle'}
+            loadingText={t('settings.configuring')}
+            onClick={() => void save()}
+          >
+            {mode === 'edit' ? t('settings.saveChanges') : t('settings.save')}
+          </Button>
+        </div>
       </div>
     </div>
   )
@@ -869,6 +935,12 @@ function errorMessage(reason: unknown, t: ReturnType<typeof useTranslation>['t']
 
 function slugify(value: string): string {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-provider'
+}
+
+function protocolLabel(api: CustomProviderApi): string {
+  if (api === 'openai-completions') return 'OpenAI Chat Completions'
+  if (api === 'openai-responses') return 'OpenAI Responses'
+  return 'Anthropic Messages'
 }
 
 function providerConfigFrom(

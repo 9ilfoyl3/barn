@@ -1,4 +1,5 @@
 import {
+  createModels,
   createProvider,
   getSupportedThinkingLevels,
   type Api,
@@ -6,6 +7,7 @@ import {
   type AssistantMessageEventStream,
   type Context,
   type Model,
+  type Models,
   type Provider,
   type SimpleStreamOptions,
 } from '@earendil-works/pi-ai'
@@ -89,6 +91,15 @@ export class PiModelRuntime {
       ...(result?.source === undefined ? {} : { source: result.source }),
     }
   }
+}
+
+export function createCustomProviderModels(
+  config: CustomProviderConfig,
+  credentials: CredentialStore,
+): Models {
+  const models = createModels({ credentials })
+  models.setProvider(buildCustomProvider(config))
+  return models
 }
 
 function buildCustomProvider(config: CustomProviderConfig): Provider {

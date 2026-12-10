@@ -116,11 +116,22 @@ export interface ModelTestInput {
   modelId: string
 }
 
+export interface CustomProviderTestInput {
+  provider: CustomProviderConfig
+  apiKey?: string
+  modelId: string
+}
+
 export interface ModelTestResult {
   ok: boolean
   latencyMs: number
   text?: string
   error?: string
+  errorKind?: 'network' | 'authentication' | 'endpoint' | 'model' | 'timeout' | 'provider'
+  providerName?: string
+  protocol?: CustomProviderApi
+  baseUrl?: string
+  modelId?: string
 }
 
 export interface ModelBridge {
@@ -133,6 +144,7 @@ export interface ModelBridge {
   saveCustomProvider(input: CustomProviderConfig): Promise<ModelConfigSnapshot>
   deleteCustomProvider(input: DeleteCustomProviderInput): Promise<ModelConfigSnapshot>
   testModel(input: ModelTestInput): Promise<ModelTestResult>
+  testCustomProvider(input: CustomProviderTestInput): Promise<ModelTestResult>
 }
 
 export type ConnectorFieldType = 'text' | 'password' | 'url' | 'number' | 'boolean'
