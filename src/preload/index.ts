@@ -8,6 +8,7 @@ import type {
   I18nBridge,
   ModelBridge,
   ModelTestInput,
+  CustomProviderTestInput,
   RuntimeCapabilities,
   SaveCredentialInput,
   SessionBridge,
@@ -73,6 +74,7 @@ const models: ModelBridge = {
   saveCustomProvider: (input: CustomProviderConfig) => ipcRenderer.invoke('models:save-custom-provider', input),
   deleteCustomProvider: (input: DeleteCustomProviderInput) => ipcRenderer.invoke('models:delete-custom-provider', input.providerId),
   testModel: (input: ModelTestInput) => ipcRenderer.invoke('models:test', input),
+  testCustomProvider: (input: CustomProviderTestInput) => ipcRenderer.invoke('models:test-custom-provider', input),
 }
 
 const browser: BrowserBridge = {

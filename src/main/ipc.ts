@@ -1,6 +1,11 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
-import { REASONING_EFFORTS, type CustomProviderConfig, type ModelTestInput } from '../shared/models'
+import {
+  REASONING_EFFORTS,
+  type CustomProviderConfig,
+  type CustomProviderTestInput,
+  type ModelTestInput,
+} from '../shared/models'
 import type { ModelService } from './models/model-service'
 
 const customModelSchema = z.object({
@@ -68,6 +73,15 @@ export function registerModelIpc(
       modelId: z.string().min(1),
     }).parse(input) as ModelTestInput
     return models.testModel(parsed)
+  }))
+
+  ipcMain.handle('models:test-custom-provider', guard(isTrustedSender, (_event, input: unknown) => {
+    const parsed = z.object({
+      provider: customProviderSchema,
+      apiKey: z.string().max(20_000).optional(),
+      modelId: z.string().min(1).max(200),
+    }).parse(input) as CustomProviderTestInput
+    return models.testCustomProvider(parsed)
   }))
 }
 
