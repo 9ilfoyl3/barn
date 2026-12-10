@@ -3,9 +3,13 @@ import { useTranslation } from 'react-i18next'
 import 'streamdown/styles.css'
 import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import {
+  ArrowLeft,
+  ArrowRight,
   ChevronRight,
   Folder,
   Globe2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sparkles,
   Home,
@@ -83,6 +87,18 @@ import { Button } from './components/Button'
 import Dock, { type DockItem } from './components/Dock'
 
 type HomePane = 'routines' | 'tasks'
+type AppView = 'conversation' | 'tasks' | 'task-detail' | 'plugins' | 'settings'
+
+interface AppLocation {
+  view: AppView
+  selectedTaskId?: string
+  settingsSection?: SettingsSectionKey
+}
+
+interface NavigationState {
+  entries: AppLocation[]
+  index: number
+}
 
 const DEFAULT_HOME_PANE_WIDTHS: Record<HomePane, number> = {
   routines: 320,
@@ -106,6 +122,30 @@ function userInitial(name: string): string {
 }
 
 const ACKNOWLEDGED_ROUTINES_STORAGE_KEY = 'barn.acknowledged-routines'
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'barn.app-sidebar.collapsed'
+const MAX_NAVIGATION_ENTRIES = 60
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function persistSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(collapsed))
+  } catch {
+    // The current app session still reflects the user's choice.
+  }
+}
+
+function appLocationsEqual(left: AppLocation, right: AppLocation): boolean {
+  return left.view === right.view
+    && left.selectedTaskId === right.selectedTaskId
+    && left.settingsSection === right.settingsSection
+}
 
 function readAcknowledgedRoutineIds(): Set<string> {
   try {
@@ -201,8 +241,13 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const [error, setError] = useState<string>()
   const [accountOpen, setAccountOpen] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
-  const [view, setView] = useState<'conversation' | 'tasks' | 'task-detail' | 'plugins' | 'settings'>('conversation')
+  const [view, setView] = useState<AppView>('conversation')
   const [selectedTaskId, setSelectedTaskId] = useState<string>()
+  const [navigation, setNavigation] = useState<NavigationState>({
+    entries: [{ view: 'conversation' }],
+    index: 0,
+  })
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskProgress, setTaskProgress] = useState<Record<string, TaskProgressSnapshot>>({})
   const [routineNotifications, setRoutineNotifications] = useState<RoutineNotification[]>([])
@@ -252,6 +297,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   const accountTriggerRef = useRef<HTMLButtonElement>(null)
   const activeSessionIdRef = useRef<string | undefined>(undefined)
   const draftSessionIdRef = useRef<string | undefined>(undefined)
+  const navigationRef = useRef(navigation)
   const homePaneResizeRef = useRef<{ side: HomePane; startX: number; startWidth: number; pointerId: number } | undefined>(undefined)
   const browserPaneResizeRef = useRef<{ startX: number; startWidth: number; pointerId: number } | undefined>(undefined)
   const promptCommands = useMemo(() => buildSkillCommands(availableSkills), [availableSkills])
@@ -305,6 +351,49 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       warning: true,
     },
   ], [t])
+
+  const applyLocation = useCallback((location: AppLocation): void => {
+    setView(location.view)
+    setSelectedTaskId(location.selectedTaskId)
+    setSettingsSection(location.settingsSection)
+  }, [])
+
+  const navigateToLocation = useCallback((location: AppLocation): void => {
+    const current = navigationRef.current
+    const currentLocation = current.entries[current.index]
+    if (currentLocation !== undefined && appLocationsEqual(currentLocation, location)) {
+      applyLocation(location)
+      return
+    }
+
+    const untrimmedEntries = [...current.entries.slice(0, current.index + 1), location]
+    const entries = untrimmedEntries.slice(-MAX_NAVIGATION_ENTRIES)
+    const next = { entries, index: entries.length - 1 }
+    navigationRef.current = next
+    setNavigation(next)
+    applyLocation(location)
+  }, [applyLocation])
+
+  const moveNavigation = useCallback((offset: -1 | 1): void => {
+    const current = navigationRef.current
+    const nextIndex = current.index + offset
+    const location = current.entries[nextIndex]
+    if (location === undefined) return
+
+    const next = { ...current, index: nextIndex }
+    navigationRef.current = next
+    setNavigation(next)
+    applyLocation(location)
+  }, [applyLocation])
+
+  const toggleSidebar = useCallback((): void => {
+    const next = !sidebarCollapsed
+    setSidebarCollapsed(next)
+    persistSidebarCollapsed(next)
+  }, [sidebarCollapsed])
+
+  const canGoBack = navigation.index > 0
+  const canGoForward = navigation.index < navigation.entries.length - 1
 
   useEffect(() => {
     let active = true
@@ -642,7 +731,9 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     return unsubscribe
   }, [])
 
-  useEffect(() => window.barn.lifecycle.onShowTasks(() => setView('tasks')), [])
+  useEffect(() => window.barn.lifecycle.onShowTasks(() => {
+    navigateToLocation({ view: 'tasks' })
+  }), [navigateToLocation])
 
   useLayoutEffect(() => {
     const element = listRef.current
@@ -785,8 +876,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
 
   async function selectComposerModel(modelKey: string): Promise<void> {
     if (modelKey === CONFIGURE_MODELS_KEY) {
-      setSettingsSection('models')
-      setView('settings')
+      navigateToLocation({ view: 'settings', settingsSection: 'models' })
       return
     }
     const model = composerModels.find((candidate) => composerModelKey(candidate) === modelKey)
@@ -836,7 +926,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     const command = commandForSkill(skill, promptCommands)
       ?? buildSkillCommands([skill])[0]
     setInput(command === undefined ? `${skill.name} ` : `${command.value} `)
-    setView('conversation')
+    navigateToLocation({ view: 'conversation' })
   }
 
   async function attachFiles(): Promise<void> {
@@ -882,7 +972,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     if (durable !== undefined) {
       // The card title is the concise action. Its hidden prompt is a complete
       // agent request with source context, which is too much to edit in full.
-      setView('conversation')
+      navigateToLocation({ view: 'conversation' })
       setInput(durable.title)
       requestAnimationFrame(() => {
         document.querySelector<HTMLElement>('.barn-prompt-inline .prompt-input-editor')?.focus()
@@ -1169,7 +1259,11 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
   function replayHomeTour(): void {
     homeTourStartedRef.current = false
     setAccountOpen(false)
-    setView('conversation')
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false)
+      persistSidebarCollapsed(false)
+    }
+    navigateToLocation({ view: 'conversation' })
     setHomeTourRequested(true)
   }
   const pendingApprovals = approvals.filter((approval) => approval.status === 'pending')
@@ -1359,8 +1453,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
 
   function openTask(task: Task): void {
     setCommandOpen(false)
-    setSelectedTaskId(task.id)
-    setView('task-detail')
+    navigateToLocation({ view: 'task-detail', selectedTaskId: task.id })
   }
 
   function draftSessionId(): string {
@@ -1475,6 +1568,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
     'app-shell',
     'secretary-shell',
     'js',
+    sidebarCollapsed ? 'sidebar-collapsed' : '',
     window.barn.platform === 'darwin' ? 'platform-darwin' : '',
   ].filter(Boolean).join(' ')
   const workspaceShellClassName = rightPanelOpen ? 'workspace-shell browser-open' : 'workspace-shell'
@@ -1498,7 +1592,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       label: t('navigation.home'),
       active: view === 'conversation',
       className: 'app-rail-button nav-home',
-      onClick: () => setView('conversation'),
+      onClick: () => navigateToLocation({ view: 'conversation' }),
     },
     {
       icon: <ListTodo size="1em" aria-hidden="true" />,
@@ -1506,48 +1600,47 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
       badge: needsYouCount > 0 ? <span className="task-nav-count">{needsYouCount}</span> : undefined,
       active: view === 'tasks' || view === 'task-detail',
       className: 'app-rail-button task-nav-button nav-tasks',
-      onClick: () => setView('tasks'),
+      onClick: () => navigateToLocation({ view: 'tasks' }),
     },
     {
       icon: <Plug size="1em" aria-hidden="true" />,
       label: t('navigation.plugins'),
       active: view === 'plugins',
       className: 'app-rail-button nav-plugins',
-      onClick: () => setView('plugins'),
+      onClick: () => navigateToLocation({ view: 'plugins' }),
     },
   ]
 
   return (
     <div className={appShellClassName}>
       <header className="app-topbar workspace-header">
-        <div ref={accountAreaRef} className="app-topbar-leading app-topbar-account">
-          <Button
-            ref={accountTriggerRef}
-            className="account-row"
-            type="button"
-            aria-label={t('navigation.account')}
-            aria-controls="account-panel"
-            aria-expanded={accountOpen}
-            aria-haspopup="menu"
-            onClick={() => setAccountOpen(!accountOpen)}
-          >
-            <span className="account-avatar">{userInitial(userName)}</span>
-          </Button>
-          <div
-            id="account-panel"
-            className={accountOpen ? 'account-popover open' : 'account-popover'}
-            role="menu"
-            aria-label={t('sidebar.accountMenu')}
-            aria-hidden={!accountOpen}
-            inert={!accountOpen}
-          >
-            <Button className="account-menu-item" type="button" role="menuitem" onClick={replayHomeTour}>
-              <Sparkles size={14} /><span>{t('homeTour.replay')}</span>
-            </Button>
-            <Button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountOpen(false); setSettingsSection(undefined); setView('settings') }}>
-              <Settings2 size={14} /><span>{t('sidebar.settings')}</span><ChevronRight className="account-menu-chevron" size={13} />
-            </Button>
-            <LanguagePicker />
+        <div className="app-topbar-leading">
+          <div className="app-topbar-nav-actions">
+            <TooltipButton
+              className="icon-button sidebar-visibility-toggle"
+              label={sidebarCollapsed ? t('navigation.showSidebar') : t('navigation.hideSidebar')}
+              aria-controls="app-sidebar"
+              aria-expanded={!sidebarCollapsed}
+              onClick={toggleSidebar}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </TooltipButton>
+            <TooltipButton
+              className="icon-button history-back"
+              label={t('navigation.back')}
+              disabled={!canGoBack}
+              onClick={() => moveNavigation(-1)}
+            >
+              <ArrowLeft size={16} />
+            </TooltipButton>
+            <TooltipButton
+              className="icon-button history-forward"
+              label={t('navigation.forward')}
+              disabled={!canGoForward}
+              onClick={() => moveNavigation(1)}
+            >
+              <ArrowRight size={16} />
+            </TooltipButton>
           </div>
         </div>
         <Button className="secretary-search" type="button" data-tour="search" onClick={() => setCommandOpen(true)}>
@@ -1562,8 +1655,38 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
             aria-pressed={browserOpen}
             onClick={() => void toggleBrowser()}
           >
-            <Globe2 size={15} />
+            <Globe2 size={19} />
           </TooltipButton>
+          <div ref={accountAreaRef} className="app-topbar-account">
+            <Button
+              ref={accountTriggerRef}
+              className="account-row icon-button"
+              type="button"
+              aria-label={t('navigation.account')}
+              aria-controls="account-panel"
+              aria-expanded={accountOpen}
+              aria-haspopup="menu"
+              onClick={() => setAccountOpen(!accountOpen)}
+            >
+              <span className="account-avatar">{userInitial(userName)}</span>
+            </Button>
+            <div
+              id="account-panel"
+              className={accountOpen ? 'account-popover open' : 'account-popover'}
+              role="menu"
+              aria-label={t('sidebar.accountMenu')}
+              aria-hidden={!accountOpen}
+              inert={!accountOpen}
+            >
+              <Button className="account-menu-item" type="button" role="menuitem" onClick={replayHomeTour}>
+                <Sparkles size={14} /><span>{t('homeTour.replay')}</span>
+              </Button>
+              <Button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountOpen(false); navigateToLocation({ view: 'settings' }) }}>
+                <Settings2 size={14} /><span>{t('sidebar.settings')}</span><ChevronRight className="account-menu-chevron" size={13} />
+              </Button>
+              <LanguagePicker />
+            </div>
+          </div>
         </div>
       </header>
 
@@ -1572,7 +1695,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
           <Dock
             ariaLabel={t('navigation.label')}
             accentColor="var(--accent)"
-            autoHide={!homeTourRequested}
+            autoHide={false}
             badgeColor="var(--accent)"
             baseItemSize={42}
             bounce
@@ -1621,14 +1744,14 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
               return selectedTask === undefined ? (
                 <div className="task-detail-page task-detail-empty">
                   <strong>{t('tasks.emptyTitle')}</strong>
-                  <Button type="button" className="task-detail-back" onClick={() => setView('tasks')}>
+                  <Button type="button" className="task-detail-back" onClick={() => navigateToLocation({ view: 'tasks' })}>
                     {t('tasks.back')}
                   </Button>
                 </div>
               ) : (
                 <TaskDetailPage
                   task={selectedTask}
-                  onBack={() => setView('tasks')}
+                  onBack={() => navigateToLocation({ view: 'tasks' })}
                 />
               )
             })()
@@ -1643,7 +1766,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                     loadingMore={routineLoadingMore}
                     userName={userName}
                     onAcknowledgeRoutine={acknowledgeRoutine}
-                    onConnectSources={() => setView('plugins')}
+                    onConnectSources={() => navigateToLocation({ view: 'plugins' })}
                     onLoadMore={() => void loadRoutinePage()}
                     onOpenRoutine={openRoutine}
                     onRefresh={() => void refreshTasks()}
@@ -1849,7 +1972,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
                 tasks={workTasks}
                 progressByTask={taskProgress}
                 onOpenTask={openTask}
-                onOpenTasks={() => setView('tasks')}
+                onOpenTasks={() => navigateToLocation({ view: 'tasks' })}
               />
               <div
                 className="home-pane-divider home-pane-divider-routines"
@@ -1976,7 +2099,7 @@ export function App({ userName = DEFAULT_USER_NAME }: AppProps) {
         onOpenTask={openTask}
         onOpenTasks={() => {
           setCommandOpen(false)
-          setView('tasks')
+          navigateToLocation({ view: 'tasks' })
         }}
       />
 
