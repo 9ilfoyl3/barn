@@ -1,72 +1,37 @@
-[data-sonner-toaster] {
-  --width: min(380px, calc(100vw - 32px));
-  font-family: inherit;
-}
-
-[data-sonner-toast].barn-toast {
-  align-items: flex-start;
-  gap: 10px;
+[data-barn-toast-layer] section {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: color-mix(in srgb, var(--panel) 96%, transparent);
-  padding: 12px 14px;
-  color: var(--text);
   box-shadow: var(--menu-shadow);
-  font-size: 12px;
-  line-height: 1.45;
   backdrop-filter: blur(14px);
 }
 
-/* Semantic state stays on the icon; every toast uses the same neutral frame. */
-[data-sonner-toast].barn-toast[data-type="success"],
-[data-sonner-toast].barn-toast[data-type="error"] {
-  border-color: var(--line-strong);
+[data-barn-toast-layer] section:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 2px;
 }
 
-[data-sonner-toast].barn-toast[data-type="success"] [data-icon] {
-  color: var(--green);
+[data-barn-toast-layer] ol > li {
+  background: transparent;
 }
 
-[data-sonner-toast].barn-toast[data-type="error"] [data-icon] {
-  color: var(--danger);
-}
-
-.barn-toast-title {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 560;
-  line-height: 1.4;
-}
-
-.barn-toast-description {
+[data-barn-toast-layer] [data-toast-status="neutral"] {
   color: var(--text-dim);
-  font-size: 11px;
-  line-height: 1.5;
 }
 
-.barn-toast-action,
-.barn-toast-cancel {
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 550;
-}
-
-.barn-toast-action {
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line-strong));
-  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+[data-barn-toast-layer] [data-toast-status="info"],
+[data-barn-toast-layer] [data-toast-status="loading"] {
   color: var(--accent);
 }
 
-.barn-toast-cancel {
-  border: 1px solid var(--line);
-  background: var(--panel-raised);
-  color: var(--text-dim);
+[data-barn-toast-layer] [data-toast-status="success"] {
+  color: var(--green);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-sonner-toast],
-  [data-sonner-toast] * {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+[data-barn-toast-layer] [data-toast-status="warning"] {
+  color: var(--warning);
+}
+
+[data-barn-toast-layer] [data-toast-status="error"] {
+  color: var(--danger);
 }
