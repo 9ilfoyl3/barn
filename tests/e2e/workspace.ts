@@ -15,8 +15,4 @@ export async function enterWorkspace(page: Page): Promise<void> {
     await page.waitForLoadState('domcontentloaded')
   }
   await expect(page.locator('.app-shell')).toBeVisible()
-  await page.addStyleTag({
-    content: `.dock[data-hidden]{opacity:1!important;pointer-events:auto!important;translate:0 0!important}
-      .app-shell.secretary-shell:has(.app-rail .dock[data-hidden]) > .workspace-shell{margin-left:0!important}`,
-  })
 }
