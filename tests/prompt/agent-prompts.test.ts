@@ -64,6 +64,16 @@ describe('agent prompt composition', () => {
     expect(prompt).not.toContain('route_decision')
   })
 
+  it('directs Office work away from LibreOffice shell conversion', () => {
+    const prompt = composeWorkerSystemPrompt({
+      availableTools: ['shell', 'office_inspect', 'office_apply'],
+      locale: 'en',
+    })
+
+    expect(prompt).toContain('Never use shell, LibreOffice, or soffice to create, convert, inspect, or revise DOCX, PPTX, or XLSX files')
+    expect(prompt).toContain('office_create, office_inspect, office_apply, and office_render')
+  })
+
   it('keeps Task Router coordination separate from execution rules', () => {
     const prompt = composeTaskRouterSystemPrompt({ locale: 'zh-CN' })
     expect(prompt).toContain('## Task coordination')

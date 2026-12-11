@@ -208,6 +208,8 @@ const ROUTER_DIRECT_TOOLS = [
   'read_document_text',
   'view_document_pages',
   'office_inspect',
+  'office_create',
+  'office_apply',
   'office_render',
   'memory_search',
   'memory_save',
@@ -235,6 +237,8 @@ const ROUTER_TOOL_DESCRIPTIONS: Record<(typeof ROUTER_DIRECT_TOOLS)[number], str
   read_document_text: 'Extract text from a PDF, DOCX, PPTX, XLSX, or text file in the authorized file scope. Image-only PDFs return no text.',
   view_document_pages: 'Render selected PDF pages as images for a multimodal model. Use for scanned or image-only documents; this is not OCR.',
   office_inspect: 'Inspect a DOCX, PPTX, or XLSX file using OfficeCLI. Use before editing and after editing to check structure or issues.',
+  office_create: 'Create a DOCX, PPTX, or XLSX file through the structured Office engine. Honor an explicit user path.',
+  office_apply: 'Edit an existing DOCX, PPTX, or XLSX file through structured OfficeCLI operations. Omit targetPath to edit the original in place.',
   office_render: 'Render selected DOCX, PPTX, or XLSX pages as images for multimodal visual verification.',
   memory_search: 'Search durable cross-session memory for relevant preferences, facts, decisions, or procedures.',
   memory_save: 'Save a stable reusable preference, fact, procedure, or decision. Never save credentials.',
@@ -1078,6 +1082,9 @@ export class ToolService {
     const accessMode = this.options.getAccessMode?.() ?? 'recommended'
     const fileChanging = isFileChangingShellCommand(input.command)
     const approvalRequired = await isDestructiveShellCommand(input.command, cwd)
+    if (OFFICE_CONVERSION_COMMAND.test(input.command)) {
+      throw new Error('Use the structured office_* tools for DOCX, PPTX, or XLSX work instead of LibreOffice or soffice.')
+    }
     if (approvalRequired) {
       await this.requireRecommendedApproval({
         kind: 'destructive',
@@ -1237,6 +1244,7 @@ function uniqueCanonicalDirectories(roots: readonly string[]): string[] {
 }
 
 const DESTRUCTIVE_SHELL_COMMAND = /(?:^|[;&|()\s])(?:rm|rmdir|del|erase|format|diskpart|mkfs(?:\.\w+)?|dd|shred|truncate|mv|move|ren|rename|cp|copy|xcopy|robocopy|install|ln|chmod|chown|git\s+clean)(?:\s|$)/i
+const OFFICE_CONVERSION_COMMAND = /(?:^|[;&|()\s])(?:soffice|libreoffice)(?:\.exe)?(?:\s|$)/i
 const SHELL_WRITE_REDIRECT = /(^|[^>])>{1,2}(?![>&])/
 const SHELL_COMMAND_CHAIN = /&&|\|\||[;|]/
 const SIMPLE_SHELL_WORD = /^[^\s;&|<>`$()'"]+$/
@@ -1248,7 +1256,7 @@ async function isDestructiveShellCommand(
   command: string,
   cwd: string,
 ): Promise<boolean> {
-  if (DESTRUCTIVE_SHELL_COMMAND.test(command) || SHELL_COMMAND_CHAIN.test(command)) return true
+  if (DESTRUCTIVE_SHELL_COMMAND.test(command) || OFFICE_CONVERSION_COMMAND.test(command) || SHELL_COMMAND_CHAIN.test(command)) return true
   const createMatch = SIMPLE_NEW_PATH_COMMAND.exec(command)
   if (createMatch?.[2] !== undefined) {
     const target = expandUserPath(createMatch[2])
@@ -1269,6 +1277,7 @@ function isPlainRelativePath(value: string): boolean {
 
 function isFileChangingShellCommand(command: string): boolean {
   return DESTRUCTIVE_SHELL_COMMAND.test(command)
+    || OFFICE_CONVERSION_COMMAND.test(command)
     || SIMPLE_CREATE_COMMAND.test(command)
     || SHELL_WRITE_REDIRECT.test(command)
 }

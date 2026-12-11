@@ -141,6 +141,18 @@ describe('ToolService', () => {
     expect(tools.every((tool) => tool.inputSchema.type === 'object')).toBe(true)
   })
 
+  it('discloses structured Office mutation tools to the Router', async () => {
+    const { service } = await createService()
+    const names = service.listRouterTools().map((tool) => tool.name)
+
+    expect(names).toEqual(expect.arrayContaining([
+      'office_inspect',
+      'office_create',
+      'office_apply',
+      'office_render',
+    ]))
+  })
+
   it('returns complete connector capability input schemas to the Worker', async () => {
     const root = await mkdtemp(join(tmpdir(), 'barn-tools-connectors-'))
     await Promise.all([
@@ -584,6 +596,24 @@ describe('ToolService', () => {
 
     expect(result).toMatchObject({ isError: true })
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'destructive' }))
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('rejects LibreOffice conversion commands even in full access mode', async () => {
+    const run = vi.fn()
+    const { service } = await createService({
+      getAccessMode: () => 'full',
+      shell: { run } as unknown as ShellService,
+    })
+
+    const result = await service.execute('shell', {
+      command: 'soffice --headless --convert-to pdf report.docx',
+    })
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: expect.stringContaining('office_*') }],
+    })
     expect(run).not.toHaveBeenCalled()
   })
 
