@@ -122,6 +122,17 @@ export function SideChatView({
     }
   }
 
+  async function attachDroppedFiles(files: File[]): Promise<void> {
+    try {
+      const paths = files.map((file) => window.barn.sessions.pathForFile(file)).filter((path) => path.length > 0)
+      if (paths.length === 0) return
+      const selected = await window.barn.sessions.attachPaths(sessionId, paths)
+      setAttachments((current) => [...current, ...selected])
+    } catch (reason) {
+      onError(errorMessage(reason))
+    }
+  }
+
   async function cancel(): Promise<void> {
     if (!pending || stopping) return
     setStopping(true)
@@ -214,6 +225,7 @@ export function SideChatView({
             onAction={(action) => {
               if (action === 'attach') void attachFiles()
             }}
+            onPasteFiles={(files) => void attachDroppedFiles(files)}
             onStop={() => void cancel()}
             onSubmit={() => void send()}
             onValueChange={setInput}
